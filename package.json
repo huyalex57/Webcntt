@@ -13,5 +13,8 @@
     "build:shared": "npm run build --workspace=@devstudy/shared",
     "lint": "echo 'No linter configured yet'",
     "test": "npm run test --workspace=@devstudy/web && npm run test --workspace=@devstudy/api"
+  },
+  "dependencies": {
+    "@monaco-editor/react": "^4.7.0"
   }
 }

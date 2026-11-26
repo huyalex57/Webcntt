@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { TopicSchema } from './resources';
+import {
+  TopicSchema,
+  type Topic,
+  LevelSchema,
+  type Level,
+  LEVEL_LABELS,
+} from './common.js';
 
 export const QuestionTypeSchema = z.enum(['MCQ', 'TRUE_FALSE', 'FILL_BLANK', 'READ_CODE', 'DEBUG']);
 export type QuestionType = z.infer<typeof QuestionTypeSchema>;
@@ -10,15 +16,6 @@ export const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
   FILL_BLANK: 'Điền khuyết',
   READ_CODE: 'Đọc code đoán output',
   DEBUG: 'Tìm lỗi (debug)',
-};
-
-export const LevelSchema = z.enum(['CO_BAN', 'TRUNG_BINH', 'NANG_CAO']);
-export type Level = z.infer<typeof LevelSchema>;
-
-export const LEVEL_LABELS: Record<Level, string> = {
-  CO_BAN: 'Cơ bản',
-  TRUNG_BINH: 'Trung bình — Khá',
-  NANG_CAO: 'Nâng cao',
 };
 
 export const QuestionSchema = z.object({

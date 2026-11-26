@@ -8,6 +8,8 @@ import { logger } from './config/logger.js';
 import { prisma } from './config/prisma.js';
 import { redis } from './config/redis.js';
 import { authRouter, usersRouter } from './modules/auth/auth.routes.js';
+import { resourcesRouter } from './modules/resources/resources.routes.js';
+import { adminResourcesRouter } from './modules/admin/admin-resources.routes.js';
 import { requireAuth } from './middlewares/requireAuth.js';
 import { requireRole } from './middlewares/requireRole.js';
 import { requirePlan } from './middlewares/requirePlan.js';
@@ -81,6 +83,8 @@ app.get(
 // API Routes
 app.use('/api/v1/auth', authRouter);
 app.use('/api/v1/users', usersRouter);
+app.use('/api/v1/resources', resourcesRouter);
+app.use('/api/v1/admin/resources', adminResourcesRouter);
 
 if (process.env.NODE_ENV !== 'test') {
   app.listen(env.PORT, () => {

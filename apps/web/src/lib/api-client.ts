@@ -109,6 +109,10 @@ export async function apiClient<T>(
         throw retryData.error;
       }
 
+      if ((options as any)?.withMeta) {
+        return { data: retryData.data, meta: retryData.meta } as T;
+      }
+
       return retryData.data;
     } catch (refreshErr) {
       processQueue(refreshErr, null);
@@ -131,6 +135,10 @@ export async function apiClient<T>(
       message: `Yêu cầu thất bại với mã lỗi HTTP ${response.status}`,
       status: response.status,
     };
+  }
+
+  if ((options as any)?.withMeta) {
+    return { data: json?.data, meta: json?.meta } as T;
   }
 
   return (json?.data !== undefined ? json.data : json) as T;

@@ -34,8 +34,8 @@ export function ReportModal({ open, onClose, onSubmit }: ReportModalProps) {
           <Select value={reason} onChange={(e) => setReason(e.target.value)}>
             <option value="BAN_QUYEN">Vi phạm bản quyền học liệu</option>
             <option value="SAI_LECH">Nội dung học vụ sai lệch / lỗi thời</option>
-            <option value="SPAM">Spam / tài liệu rác</option>
-            <option value="KHAC">Lý do khác</option>
+            <option value="DOC_HAI">Tệp tin độc hại / mã nguồn nguy hiểm</option>
+            <option value="KHONG_PHU_HOP">Nội dung không phù hợp quy định học thuật</option>
           </Select>
         </Field>
         <Field label="Mô tả chi tiết vi phạm *">

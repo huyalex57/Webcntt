@@ -31,6 +31,38 @@ enum ResourceStatus {
   REJECTED
 }
 
+enum ResourceType {
+  SLIDE
+  TEXTBOOK
+  EXAM
+  EXERCISE
+  CHEATSHEET
+  VIDEO
+  SOURCE
+}
+
+enum Topic {
+  CTDL
+  OOP
+  CSDL
+  MANG
+  HDH
+  AI_DS
+  WEB_CLOUD
+}
+
+enum Level {
+  CO_BAN
+  TRUNG_BINH
+  NANG_CAO
+}
+
+enum SourceType {
+  OFFICIAL
+  COMMUNITY
+  LECTURER
+}
+
 model User {
   id            String    @id @default(cuid())
   email         String    @unique
@@ -44,7 +76,11 @@ model User {
   profile       Profile?
   subscription  Subscription?
   refreshTokens RefreshToken[]
-  auditLogs     AuditLog[]      @relation("UserAuditLogs")
+  auditLogs     AuditLog[]        @relation("UserAuditLogs")
+  resources     Resource[]        @relation("UserResources")
+  collections   Collection[]
+  reviews       ResourceReview[]
+  reports       Report[]
 
   @@map("users")
 }
@@ -110,4 +146,104 @@ model AuditLog {
   @@index([userId])
   @@index([action])
   @@map("audit_logs")
+}
+
+model Resource {
+  id           String         @id @default(cuid())
+  title        String
+  description  String         @db.Text
+  topic        Topic
+  level        Level          @default(CO_BAN)
+  format       ResourceType
+  sourceType   SourceType     @default(COMMUNITY)
+  url          String?
+  fileKey      String?
+  fileSize     Int?
+  fileHash     String?
+  status       ResourceStatus @default(PENDING)
+  rejectReason String?        @db.Text
+  authorId     String
+  downloads    Int            @default(0)
+  views        Int            @default(0)
+  rating       Float          @default(0)
+  ratingCount  Int            @default(0)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  author       User           @relation("UserResources", fields: [authorId], references: [id], onDelete: Cascade)
+  tags         ResourceTag[]
+  reviews      ResourceReview[]
+  reports      Report[]
+  collections  Collection[]
+
+  @@index([status, createdAt(sort: Desc)])
+  @@index([topic, format, level])
+  @@index([fileHash])
+  @@map("resources")
+}
+
+model Tag {
+  id        String        @id @default(cuid())
+  name      String        @unique
+  slug      String        @unique
+  createdAt DateTime      @default(now())
+  resources ResourceTag[]
+
+  @@map("tags")
+}
+
+model ResourceTag {
+  resourceId String
+  tagId      String
+  resource   Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  tag        Tag      @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([resourceId, tagId])
+  @@map("resource_tags")
+}
+
+model Collection {
+  id         String   @id @default(cuid())
+  userId     String
+  resourceId String
+  createdAt  DateTime @default(now())
+
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resource   Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, resourceId])
+  @@index([userId])
+  @@map("collections")
+}
+
+model Report {
+  id         String   @id @default(cuid())
+  resourceId String
+  reporterId String?
+  reason     String
+  detail     String   @db.Text
+  status     String   @default("OPEN")
+  createdAt  DateTime @default(now())
+
+  resource   Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  reporter   User?    @relation(fields: [reporterId], references: [id], onDelete: SetNull)
+
+  @@index([resourceId])
+  @@index([status])
+  @@map("reports")
+}
+
+model ResourceReview {
+  id         String   @id @default(cuid())
+  resourceId String
+  userId     String
+  rating     Int
+  comment    String?  @db.Text
+  createdAt  DateTime @default(now())
+
+  resource   Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, resourceId])
+  @@map("resource_reviews")
 }

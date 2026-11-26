@@ -7,7 +7,6 @@ import {
 } from '../features/resources/components';
 import { Button, EmptyState, PageHeader, Pagination, SkeletonCard, Tabs } from '../components/ui';
 import { useAuth } from '../features/auth/AuthContext';
-import { loadJSON } from '../lib/utils';
 
 const PAGE_SIZE = 6;
 
@@ -27,12 +26,13 @@ export default function ResourcesPage() {
       topic: topic || undefined,
       type: type || undefined,
       source: source || undefined,
+      page: activeTab === 'all' ? page : undefined,
+      limit: activeTab === 'all' ? PAGE_SIZE : 50,
     }),
-    [q, topic, type, source]
+    [q, topic, type, source, page, activeTab]
   );
 
   const { data, isLoading } = useResources(filter);
-  const savedIds = useMemo(() => loadJSON<string[]>('collections', []), []);
 
   const list = useMemo(() => {
     const all = data ?? [];
@@ -40,16 +40,25 @@ export default function ResourcesPage() {
       return all.filter((r) => r.uploaderId === user?.id || (user && r.author === user.displayName));
     }
     if (activeTab === 'saved') {
-      return all.filter((r) => savedIds.includes(r.id));
+      return all.filter((r) => r.isBookmarked);
     }
-    // 'all' tab: published, or pending/rejected if moderator/admin
-    return all.filter(
-      (r) => r.status === 'PUBLISHED' || user?.role === 'MODERATOR' || user?.role === 'ADMIN'
-    );
-  }, [data, activeTab, user, savedIds]);
+    return all;
+  }, [data, activeTab, user]);
 
-  const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
-  const pageItems = list.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const totalPages = useMemo(() => {
+    if (activeTab === 'all' && data?.pagination?.totalPages) {
+      return data.pagination.totalPages;
+    }
+    return Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+  }, [activeTab, data?.pagination?.totalPages, list.length]);
+
+  const pageItems = activeTab === 'all'
+    ? (data ?? [])
+    : list.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+
+  const totalCount = activeTab === 'all' && data?.pagination?.total !== undefined
+    ? data.pagination.total
+    : list.length;
 
   const handleFilterChange = (updates: { q?: string; topic?: string; type?: string; source?: string }) => {
     if (updates.q !== undefined) setQ(updates.q);
@@ -77,8 +86,16 @@ export default function ResourcesPage() {
       <Tabs
         tabs={[
           { id: 'all', label: 'Tất cả tài liệu' },
-          { id: 'mine', label: 'Tài liệu của tôi', count: (data ?? []).filter((r) => r.uploaderId === user?.id || (user && r.author === user.displayName)).length },
-          { id: 'saved', label: 'Đã lưu (Bộ sưu tập)', count: savedIds.length },
+          {
+            id: 'mine',
+            label: 'Tài liệu của tôi',
+            count: (data ?? []).filter((r) => r.uploaderId === user?.id || (user && r.author === user.displayName)).length,
+          },
+          {
+            id: 'saved',
+            label: 'Đã lưu (Bộ sưu tập)',
+            count: (data ?? []).filter((r) => r.isBookmarked).length,
+          },
         ]}
         activeId={activeTab}
         onChange={(id) => {
@@ -92,7 +109,7 @@ export default function ResourcesPage() {
         topic={topic}
         type={type}
         source={source}
-        totalCount={list.length}
+        totalCount={totalCount}
         onFilterChange={handleFilterChange}
       />
 
