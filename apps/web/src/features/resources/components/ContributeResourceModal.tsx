@@ -1,16 +1,25 @@
-import { useState, useRef } from 'react';
+import { useState, type ChangeEvent } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
+  ALLOWED_RESOURCE_EXTENSIONS,
+  ALLOWED_RESOURCE_MIME_TYPES,
   ContributeResourceSchema,
+  MAX_RESOURCE_FILE_SIZE_BYTES,
+  RESOURCE_LEVEL_LABELS,
   RESOURCE_TYPE_LABELS,
   TOPIC_LABELS,
   type ContributeResourceInput,
+  type ResourceLevel,
   type ResourceType,
   type Topic,
 } from '@devstudy/shared';
-import { useContributeResource } from '../api';
-import { useAuth } from '../../auth/AuthContext';
+import {
+  computeFileSha256,
+  uploadFileToPresignedUrl,
+  useContributeResource,
+  usePresignUpload,
+} from '../api';
 import { useToast } from '../../../lib/toast';
 import { Button } from '../../../components/ui/Button';
 import { Field } from '../../../components/ui/Field';
@@ -24,19 +33,37 @@ export interface ContributeResourceModalProps {
   onClose: () => void;
 }
 
-const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50MB
-const ALLOWED_EXTENSIONS = ['.pdf', '.docx', '.zip'];
+const MIME_BY_EXT: Record<string, (typeof ALLOWED_RESOURCE_MIME_TYPES)[number]> = {
+  '.pdf': 'application/pdf',
+  '.zip': 'application/zip',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+};
+
+function resolveMimeType(file: File): (typeof ALLOWED_RESOURCE_MIME_TYPES)[number] | null {
+  if (ALLOWED_RESOURCE_MIME_TYPES.includes(file.type as any)) {
+    return file.type as (typeof ALLOWED_RESOURCE_MIME_TYPES)[number];
+  }
+  const lower = file.name.toLowerCase();
+  const matchedExt = ALLOWED_RESOURCE_EXTENSIONS.find((ext) => lower.endsWith(ext));
+  return matchedExt ? MIME_BY_EXT[matchedExt] : null;
+}
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
 
 export function ContributeResourceModal({ open, onClose }: ContributeResourceModalProps) {
-  const { user } = useAuth();
   const toast = useToast();
+  const presignMutation = usePresignUpload();
   const contributeMutation = useContributeResource();
 
-  const [uploadSource, setUploadSource] = useState<'file' | 'link'>('file');
+  const [uploadMode, setUploadMode] = useState<'file' | 'link'>('file');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [uploadProgress, setUploadProgress] = useState<number>(0);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [uploadStage, setUploadStage] = useState<string | null>(null);
 
   const {
     register,
@@ -48,58 +75,109 @@ export function ContributeResourceModal({ open, onClose }: ContributeResourceMod
     defaultValues: {
       topic: 'CTDL',
       type: 'SLIDE',
-      language: 'Tiếng Việt',
+      level: 'INTERMEDIATE',
+      language: 'Tiếng Việt (PDF)',
       fileUrl: '',
       tags: '',
     },
   });
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     setFileError(null);
-
+    const file = e.target.files?.[0] ?? null;
     if (!file) {
       setSelectedFile(null);
       return;
     }
 
-    // Kiểm tra định dạng đuôi file
-    const ext = '.' + file.name.split('.').pop()?.toLowerCase();
-    if (!ALLOWED_EXTENSIONS.includes(ext)) {
-      setFileError('Chỉ hỗ trợ tải lên file tài liệu định dạng PDF, DOCX hoặc ZIP');
+    const mime = resolveMimeType(file);
+    if (!mime) {
       setSelectedFile(null);
+      setFileError('Định dạng không hợp lệ. Chỉ chấp nhận file PDF, DOCX hoặc ZIP.');
       return;
     }
 
-    // Kiểm tra kích thước <= 50MB
-    if (file.size > MAX_FILE_SIZE) {
-      setFileError('Dung lượng tệp vượt quá 50MB. Vui lòng chọn tệp nhỏ hơn hoặc nén lại');
+    if (file.size > MAX_RESOURCE_FILE_SIZE_BYTES) {
       setSelectedFile(null);
+      setFileError('Dung lượng file vượt quá giới hạn tối đa 50MB.');
       return;
     }
 
     setSelectedFile(file);
   };
 
-  const handleClose = () => {
-    if (isSubmitting || uploadProgress > 0) return;
+  const resetFormState = () => {
+    reset();
     setSelectedFile(null);
     setFileError(null);
     setUploadProgress(0);
-    reset();
-    onClose();
+    setUploadStage(null);
   };
 
   const onSubmit = async (data: ContributeResourceInput) => {
     setFileError(null);
 
-    if (uploadSource === 'file' && !selectedFile) {
-      setFileError('Vui lòng chọn tệp tài liệu từ máy tính để tải lên');
+    if (uploadMode === 'file') {
+      if (!selectedFile) {
+        setFileError('Vui lòng chọn tệp tài liệu (PDF, DOCX hoặc ZIP) để tải lên.');
+        return;
+      }
+      const contentType = resolveMimeType(selectedFile);
+      if (!contentType) {
+        setFileError('Định dạng không hợp lệ. Chỉ chấp nhận file PDF, DOCX hoặc ZIP.');
+        return;
+      }
+
+      try {
+        setUploadStage('Đang kiểm tra toàn vẹn file (SHA-256)...');
+        const fileHash = await computeFileSha256(selectedFile);
+
+        setUploadStage('Đang xin liên kết tải lên bảo mật (Presigned URL)...');
+        setUploadProgress(5);
+        const presign = await presignMutation.mutateAsync({
+          fileName: selectedFile.name,
+          contentType,
+          fileSize: selectedFile.size,
+        });
+
+        setUploadStage('Đang tải file trực tiếp lên kho lưu trữ S3/MinIO...');
+        await uploadFileToPresignedUrl(presign.uploadUrl, selectedFile, (pct) => {
+          setUploadProgress(pct);
+        });
+
+        setUploadStage('Đang lưu thông tin tài liệu...');
+        const ext = selectedFile.name.split('.').pop()?.toUpperCase() || 'PDF';
+        await contributeMutation.mutateAsync({
+          title: data.title,
+          description: data.description,
+          topic: data.topic,
+          type: data.type,
+          level: data.level ?? 'INTERMEDIATE',
+          format: ext,
+          language: data.language,
+          fileKey: presign.fileKey,
+          fileSize: selectedFile.size,
+          fileHash,
+          tags: data.tags,
+        });
+
+        toast.push(
+          'Tải lên & gửi đóng góp thành công! Tài liệu đang ở trạng thái PENDING chờ Moderator phê duyệt.'
+        );
+        resetFormState();
+        onClose();
+      } catch (err: any) {
+        const msg = err?.message || 'Lỗi tải tài liệu lên kho lưu trữ, vui lòng thử lại.';
+        toast.push(msg, 'error');
+        setUploadStage(null);
+        setUploadProgress(0);
+      }
       return;
     }
 
-    if (uploadSource === 'link' && !data.fileUrl?.trim()) {
-      setFileError('Vui lòng nhập đường dẫn liên kết tải tài liệu');
+    // Link mode
+    if (!data.fileUrl || data.fileUrl.trim().length < 5) {
+      setFileError('Vui lòng nhập liên kết tài liệu hợp lệ (Google Drive / OneDrive / GitHub...).');
       return;
     }
 
@@ -109,45 +187,78 @@ export function ContributeResourceModal({ open, onClose }: ContributeResourceMod
         description: data.description,
         topic: data.topic,
         type: data.type,
-        file: uploadSource === 'file' ? selectedFile : null,
-        fileUrl: uploadSource === 'link' ? data.fileUrl : undefined,
+        level: data.level ?? 'INTERMEDIATE',
+        format: 'LINK',
+        language: data.language,
+        url: data.fileUrl.trim(),
         tags: data.tags,
-        onProgress: (percent) => setUploadProgress(percent),
       });
-
       toast.push(
-        'Đã gửi đóng góp tài liệu thành công! Tài liệu đang ở trạng thái PENDING chờ kiểm duyệt viên phê duyệt.'
+        'Đã gửi đóng góp tài liệu thành công! Tài liệu đang ở trạng thái PENDING chờ Moderator phê duyệt.'
       );
-      setSelectedFile(null);
-      setUploadProgress(0);
-      reset();
+      resetFormState();
       onClose();
     } catch (err: any) {
-      toast.push(err?.message || 'Lỗi gửi tài liệu, vui lòng kiểm tra lại.', 'error');
-      setUploadProgress(0);
+      toast.push(err?.message || 'Lỗi gửi tài liệu, vui lòng thử lại sau.', 'error');
     }
   };
 
+  const busy = isSubmitting || presignMutation.isPending || contributeMutation.isPending || !!uploadStage;
+
   return (
-    <Modal open={open} onClose={handleClose} title="Đóng góp tài liệu học tập CNTT" maxWidth="xl">
+    <Modal open={open} onClose={busy ? () => {} : onClose} title="Đóng góp tài liệu học tập CNTT" maxWidth="xl">
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
         <p className="text-xs text-slate-500">
           Tài liệu bạn chia sẻ sẽ được kiểm duyệt bởi Giảng viên &amp; Kiểm duyệt viên trước khi xuất bản công khai.
         </p>
+
+        {/* Mode toggle */}
+        <div className="flex gap-2 rounded-lg border border-border bg-surface p-1 text-xs font-medium">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setUploadMode('file');
+              setFileError(null);
+            }}
+            className={`flex-1 rounded-md px-3 py-1.5 transition-colors ${
+              uploadMode === 'file'
+                ? 'bg-white text-primary shadow-sm'
+                : 'text-slate-600 hover:text-ink'
+            }`}
+          >
+            Tải file trực tiếp (PDF / DOCX / ZIP ≤ 50MB)
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setUploadMode('link');
+              setFileError(null);
+            }}
+            className={`flex-1 rounded-md px-3 py-1.5 transition-colors ${
+              uploadMode === 'link'
+                ? 'bg-white text-primary shadow-sm'
+                : 'text-slate-600 hover:text-ink'
+            }`}
+          >
+            Chia sẻ liên kết ngoài
+          </button>
+        </div>
 
         <Field label="Tiêu đề tài liệu *">
           <Input
             placeholder="VD: Tổng hợp đề thi cuối kỳ Mạng máy tính 2024 có đáp án"
             {...register('title')}
             aria-invalid={!!errors.title}
-            disabled={isSubmitting || uploadProgress > 0}
+            disabled={busy}
           />
           {errors.title && <p className="mt-1 text-xs text-red-600">{errors.title.message}</p>}
         </Field>
 
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-3">
           <Field label="Môn học *">
-            <Select {...register('topic')} disabled={isSubmitting || uploadProgress > 0}>
+            <Select {...register('topic')} disabled={busy}>
               {(Object.keys(TOPIC_LABELS) as Topic[]).map((t) => (
                 <option key={t} value={t}>
                   {TOPIC_LABELS[t]}
@@ -157,7 +268,7 @@ export function ContributeResourceModal({ open, onClose }: ContributeResourceMod
           </Field>
 
           <Field label="Loại tài liệu *">
-            <Select {...register('type')} disabled={isSubmitting || uploadProgress > 0}>
+            <Select {...register('type')} disabled={busy}>
               {(Object.keys(RESOURCE_TYPE_LABELS) as ResourceType[]).map((t) => (
                 <option key={t} value={t}>
                   {RESOURCE_TYPE_LABELS[t]}
@@ -165,142 +276,101 @@ export function ContributeResourceModal({ open, onClose }: ContributeResourceMod
               ))}
             </Select>
           </Field>
+
+          <Field label="Mức độ">
+            <Select {...register('level')} disabled={busy}>
+              {(Object.keys(RESOURCE_LEVEL_LABELS) as ResourceLevel[]).map((lvl) => (
+                <option key={lvl} value={lvl}>
+                  {RESOURCE_LEVEL_LABELS[lvl]}
+                </option>
+              ))}
+            </Select>
+          </Field>
         </div>
 
-        {/* Nguồn tải lên: Tải file trực tiếp S3 hoặc Nhập link */}
-        <div className="space-y-2">
-          <label className="block text-sm font-medium text-ink">Nguồn tài liệu *</label>
-          <div className="flex gap-4 text-sm">
-            <label className="flex items-center gap-1.5 cursor-pointer">
-              <input
-                type="radio"
-                name="uploadSource"
-                checked={uploadSource === 'file'}
-                onChange={() => {
-                  setUploadSource('file');
-                  setFileError(null);
-                }}
-                disabled={isSubmitting || uploadProgress > 0}
-              />
-              <span>Tải file trực tiếp (Khuyên dùng — tối đa 50MB)</span>
-            </label>
-            <label className="flex items-center gap-1.5 cursor-pointer">
-              <input
-                type="radio"
-                name="uploadSource"
-                checked={uploadSource === 'link'}
-                onChange={() => {
-                  setUploadSource('link');
-                  setFileError(null);
-                }}
-                disabled={isSubmitting || uploadProgress > 0}
-              />
-              <span>Dán liên kết (Google Drive / OneDrive)</span>
-            </label>
-          </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Ngôn ngữ / Định dạng *">
+            <Input
+              placeholder="VD: Tiếng Việt / C++ / PDF"
+              {...register('language')}
+              disabled={busy}
+            />
+            {errors.language && <p className="mt-1 text-xs text-red-600">{errors.language.message}</p>}
+          </Field>
 
-          {uploadSource === 'file' ? (
-            <div className="mt-2 rounded-lg border border-dashed border-border-strong p-4 text-center bg-slate-50/50">
+          <Field label="Thẻ tag (phân cách bằng dấu phẩy) *">
+            <Input
+              placeholder="VD: Giữa kỳ, K22, Bách Khoa, Bài tập lớn"
+              {...register('tags')}
+              disabled={busy}
+            />
+            {errors.tags && <p className="mt-1 text-xs text-red-600">{errors.tags.message}</p>}
+          </Field>
+        </div>
+
+        {uploadMode === 'file' ? (
+          <Field label="Chọn tệp tài liệu (PDF, DOCX, ZIP — tối đa 50MB) *">
+            <div className="rounded-lg border-2 border-dashed border-border-strong bg-surface p-4 text-center">
               <input
-                ref={fileInputRef}
                 type="file"
                 accept=".pdf,.docx,.zip,application/pdf,application/zip,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                 onChange={handleFileChange}
-                className="hidden"
-                disabled={isSubmitting || uploadProgress > 0}
+                disabled={busy}
+                className="block w-full text-xs text-slate-600 file:mr-3 file:rounded file:border-0 file:bg-primary file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white hover:file:bg-primary/90"
               />
-              {selectedFile ? (
-                <div className="space-y-2">
-                  <p className="text-sm font-medium text-emerald-800">
-                    📄 {selectedFile.name} ({(selectedFile.size / (1024 * 1024)).toFixed(2)} MB)
-                  </p>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="text-xs"
-                    onClick={() => fileInputRef.current?.click()}
-                    disabled={isSubmitting || uploadProgress > 0}
-                  >
-                    Chọn tệp khác
-                  </Button>
-                </div>
-              ) : (
-                <div className="space-y-1">
-                  <p className="text-sm text-slate-600">Nhấp để chọn tệp tài liệu từ thiết bị của bạn</p>
-                  <p className="text-xs text-slate-400">Định dạng hỗ trợ: PDF, DOCX, ZIP (Tối đa 50MB)</p>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="mt-2 text-xs"
-                    onClick={() => fileInputRef.current?.click()}
-                    disabled={isSubmitting || uploadProgress > 0}
-                  >
-                    Duyệt tệp...
-                  </Button>
+              {selectedFile && (
+                <p className="mt-2 text-xs font-medium text-emerald-700">
+                  Đã chọn: {selectedFile.name} ({formatFileSize(selectedFile.size)})
+                </p>
+              )}
+              {uploadStage && (
+                <div className="mt-3 space-y-1 text-left">
+                  <div className="flex justify-between text-xs text-slate-600">
+                    <span>{uploadStage}</span>
+                    <span className="font-mono font-semibold">{uploadProgress}%</span>
+                  </div>
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200">
+                    <div
+                      className="h-full bg-primary transition-all duration-200"
+                      style={{ width: `${uploadProgress}%` }}
+                    />
+                  </div>
                 </div>
               )}
             </div>
-          ) : (
+            {fileError && <p className="mt-1 text-xs text-red-600">{fileError}</p>}
+          </Field>
+        ) : (
+          <Field label="Liên kết tài liệu (Google Drive / OneDrive / GitHub) *">
             <Input
               placeholder="https://drive.google.com/file/d/..."
               {...register('fileUrl')}
-              disabled={isSubmitting || uploadProgress > 0}
+              disabled={busy}
             />
-          )}
-
-          {fileError && <p className="text-xs text-red-600 font-medium">{fileError}</p>}
-        </div>
-
-        {/* Thanh tiến trình upload */}
-        {uploadProgress > 0 && (
-          <div className="space-y-1.5 rounded-md border border-blue-200 bg-blue-50/60 p-3">
-            <div className="flex justify-between text-xs font-medium text-blue-900">
-              <span>
-                {uploadProgress < 100
-                  ? 'Đang truyền tệp tin lên kho lưu trữ MinIO/S3...'
-                  : 'Đã tải xong tệp tin! Đang lưu thông tin tài liệu...'}
-              </span>
-              <span>{uploadProgress}%</span>
-            </div>
-            <div className="h-2 w-full overflow-hidden rounded-full bg-blue-200">
-              <div
-                className="h-full bg-primary transition-all duration-200 ease-out"
-                style={{ width: `${uploadProgress}%` }}
-              />
-            </div>
-          </div>
+            {(errors.fileUrl || fileError) && (
+              <p className="mt-1 text-xs text-red-600">{errors.fileUrl?.message || fileError}</p>
+            )}
+          </Field>
         )}
-
-        <Field label="Thẻ tag (phân cách bằng dấu phẩy) *">
-          <Input
-            placeholder="VD: Giữa kỳ, K22, Bách Khoa, Bài tập lớn"
-            {...register('tags')}
-            disabled={isSubmitting || uploadProgress > 0}
-          />
-          {errors.tags && <p className="mt-1 text-xs text-red-600">{errors.tags.message}</p>}
-        </Field>
 
         <Field label="Mô tả chi tiết nội dung tài liệu *">
           <Textarea
             rows={3}
             placeholder="Mô tả tóm tắt nội dung tài liệu gồm những phần nào, phù hợp cho đối tượng nào…"
             {...register('description')}
-            disabled={isSubmitting || uploadProgress > 0}
+            disabled={busy}
           />
-          {errors.description && <p className="mt-1 text-xs text-red-600">{errors.description.message}</p>}
+          {errors.description && (
+            <p className="mt-1 text-xs text-red-600">{errors.description.message}</p>
+          )}
         </Field>
 
         <div className="flex justify-end gap-2 pt-2">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={handleClose}
-            disabled={isSubmitting || uploadProgress > 0}
-          >
+          <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
             Huỷ
           </Button>
-          <Button type="submit" disabled={isSubmitting || uploadProgress > 0}>
-            {isSubmitting || uploadProgress > 0 ? 'Đang xử lý...' : 'Gửi tài liệu phê duyệt'}
+          <Button type="submit" disabled={busy}>
+            {busy ? 'Đang xử lý…' : 'Gửi tài liệu phê duyệt'}
           </Button>
         </div>
       </form>

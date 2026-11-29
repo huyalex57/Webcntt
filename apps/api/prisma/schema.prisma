@@ -41,7 +41,7 @@ enum ResourceType {
   SOURCE
 }
 
-enum Topic {
+enum ResourceTopic {
   CTDL
   OOP
   CSDL
@@ -51,16 +51,40 @@ enum Topic {
   WEB_CLOUD
 }
 
-enum Level {
-  CO_BAN
-  TRUNG_BINH
-  NANG_CAO
+enum ResourceLevel {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
 }
 
-enum SourceType {
+enum ResourceSource {
   OFFICIAL
   COMMUNITY
   LECTURER
+}
+
+enum ReportReason {
+  BAN_QUYEN
+  SAI_LECH
+  DOC_HAI
+  KHONG_PHU_HOP
+  SPAM
+  KHAC
+}
+
+enum ReportStatus {
+  OPEN
+  RESOLVED
+  DISMISSED
+}
+
+enum RunStatus {
+  AC
+  WA
+  TLE
+  MLE
+  RE
+  CE
 }
 
 model User {
@@ -73,14 +97,18 @@ model User {
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
-  profile       Profile?
-  subscription  Subscription?
-  refreshTokens RefreshToken[]
-  auditLogs     AuditLog[]        @relation("UserAuditLogs")
-  resources     Resource[]        @relation("UserResources")
-  collections   Collection[]
-  reviews       ResourceReview[]
-  reports       Report[]
+  profile           Profile?
+  subscription      Subscription?
+  refreshTokens     RefreshToken[]
+  auditLogs         AuditLog[]       @relation("UserAuditLogs")
+  authoredResources Resource[]       @relation("ResourceAuthor")
+  reviewedResources Resource[]       @relation("ResourceReviewer")
+  collections       Collection[]
+  reports           Report[]         @relation("ReportReporter")
+  resolvedReports   Report[]         @relation("ReportResolver")
+  resourceReviews   ResourceReview[]
+  codeSnippets      CodeSnippet[]
+  runLogs           RunLog[]
 
   @@map("users")
 }
@@ -148,37 +176,50 @@ model AuditLog {
   @@map("audit_logs")
 }
 
+// ==========================================
+// Phase 1 - Module Resources (Issue #34)
+// ==========================================
+
 model Resource {
-  id           String         @id @default(cuid())
-  title        String
-  description  String         @db.Text
-  topic        Topic
-  level        Level          @default(CO_BAN)
-  format       ResourceType
-  sourceType   SourceType     @default(COMMUNITY)
-  url          String?
-  fileKey      String?
-  fileSize     Int?
-  fileHash     String?
-  status       ResourceStatus @default(PENDING)
-  rejectReason String?        @db.Text
-  authorId     String
-  downloads    Int            @default(0)
-  views        Int            @default(0)
-  rating       Float          @default(0)
-  ratingCount  Int            @default(0)
-  createdAt    DateTime       @default(now())
-  updatedAt    DateTime       @updatedAt
+  id              String         @id @default(cuid())
+  title           String
+  description     String
+  topic           ResourceTopic
+  level           ResourceLevel  @default(INTERMEDIATE)
+  format          String         @default("PDF")
+  type            ResourceType
+  language        String         @default("Tiếng Việt")
+  sourceType      ResourceSource @default(COMMUNITY)
+  url             String?
+  fileKey         String?
+  fileSize        Int            @default(0)
+  fileSizeLabel   String?
+  fileHash        String?        @unique
+  status          ResourceStatus @default(PENDING)
+  rejectionReason String?
+  downloads       Int            @default(0)
+  rating          Float          @default(0)
+  ratingCount     Int            @default(0)
+  authorName      String?
+  authorId        String
+  reviewedById    String?
+  reviewedAt      DateTime?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
 
-  author       User           @relation("UserResources", fields: [authorId], references: [id], onDelete: Cascade)
-  tags         ResourceTag[]
-  reviews      ResourceReview[]
-  reports      Report[]
-  collections  Collection[]
+  author      User             @relation("ResourceAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  reviewedBy  User?            @relation("ResourceReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  tags        ResourceTag[]
+  collections Collection[]
+  reports     Report[]
+  reviews     ResourceReview[]
 
-  @@index([status, createdAt(sort: Desc)])
-  @@index([topic, format, level])
-  @@index([fileHash])
+  @@index([status, createdAt])
+  @@index([topic])
+  @@index([type])
+  @@index([sourceType])
+  @@index([url])
+  @@index([authorId])
   @@map("resources")
 }
 
@@ -187,6 +228,7 @@ model Tag {
   name      String        @unique
   slug      String        @unique
   createdAt DateTime      @default(now())
+
   resources ResourceTag[]
 
   @@map("tags")
@@ -195,10 +237,12 @@ model Tag {
 model ResourceTag {
   resourceId String
   tagId      String
-  resource   Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
-  tag        Tag      @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  resource Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  tag      Tag      @relation(fields: [tagId], references: [id], onDelete: Cascade)
 
   @@id([resourceId, tagId])
+  @@index([tagId])
   @@map("resource_tags")
 }
 
@@ -208,8 +252,8 @@ model Collection {
   resourceId String
   createdAt  DateTime @default(now())
 
-  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  resource   Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resource Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
 
   @@unique([userId, resourceId])
   @@index([userId])
@@ -217,19 +261,22 @@ model Collection {
 }
 
 model Report {
-  id         String   @id @default(cuid())
-  resourceId String
-  reporterId String?
-  reason     String
-  detail     String   @db.Text
-  status     String   @default("OPEN")
-  createdAt  DateTime @default(now())
+  id           String       @id @default(cuid())
+  resourceId   String
+  reporterId   String
+  reason       ReportReason
+  detail       String
+  status       ReportStatus @default(OPEN)
+  resolvedById String?
+  resolvedAt   DateTime?
+  createdAt    DateTime     @default(now())
 
   resource   Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
-  reporter   User?    @relation(fields: [reporterId], references: [id], onDelete: SetNull)
+  reporter   User     @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  resolvedBy User?    @relation("ReportResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
 
+  @@index([status, createdAt])
   @@index([resourceId])
-  @@index([status])
   @@map("reports")
 }
 
@@ -237,13 +284,75 @@ model ResourceReview {
   id         String   @id @default(cuid())
   resourceId String
   userId     String
-  rating     Int
-  comment    String?  @db.Text
+  rating     Int?
+  content    String
+  parentId   String?
   createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
 
-  resource   Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
-  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resource Resource         @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  user     User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parent   ResourceReview?  @relation("ReviewReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies  ResourceReview[] @relation("ReviewReplies")
 
-  @@unique([userId, resourceId])
+  @@index([resourceId, createdAt])
+  @@index([parentId])
   @@map("resource_reviews")
+}
+
+// ==========================================
+// Phase 1 - Module Code Playground (Issue #36)
+// ==========================================
+
+model Language {
+  id             String   @id @default(cuid())
+  slug           String   @unique
+  name           String
+  judge0Id       Int      @unique
+  monacoLanguage String
+  extension      String
+  starterCode    String
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+
+  snippets CodeSnippet[]
+  runLogs  RunLog[]
+
+  @@map("languages")
+}
+
+model CodeSnippet {
+  id            String     @id @default(cuid())
+  title         String
+  languageId    String
+  code          String
+  userId        String
+  isPublic      Boolean    @default(false)
+  lastRunStatus RunStatus?
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  language Language @relation(fields: [languageId], references: [id], onDelete: Restrict)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, updatedAt])
+  @@map("code_snippets")
+}
+
+model RunLog {
+  id         String    @id @default(cuid())
+  userId     String
+  languageId String
+  status     RunStatus
+  timeMs     Int
+  memoryKb   Int
+  exitCode   Int       @default(0)
+  createdAt  DateTime  @default(now())
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  language Language @relation(fields: [languageId], references: [id], onDelete: Restrict)
+
+  @@index([userId, createdAt])
+  @@index([createdAt])
+  @@map("run_logs")
 }

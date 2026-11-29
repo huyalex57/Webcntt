@@ -1,9 +1,15 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { RESOURCE_TYPE_LABELS, TOPIC_LABELS } from '@devstudy/shared';
 import {
-  useResource,
+  RESOURCE_LEVEL_LABELS,
+  RESOURCE_TYPE_LABELS,
+  TOPIC_LABELS,
+  type ReportReason,
+} from '@devstudy/shared';
+import {
+  useDownloadResource,
   useReportResource,
+  useResourceDetail,
   useToggleBookmark,
 } from '../features/resources/api';
 import { ReportModal, ResourceCommentsSection } from '../features/resources/components';
@@ -13,16 +19,17 @@ import { Badge, Button, Card, EmptyState, PageHeader } from '../components/ui';
 
 export default function ResourceDetailPage() {
   const { id = '' } = useParams();
-  const { data: r, isLoading } = useResource(id);
+  const { data: r, isLoading } = useResourceDetail(id);
   const { user } = useAuth();
   const toast = useToast();
   const nav = useNavigate();
   const reportMutation = useReportResource();
-  const bookmarkMutation = useToggleBookmark();
+  const downloadMutation = useDownloadResource();
+  const bookmarkMutation = useToggleBookmark(id);
 
   const [reportOpen, setReportOpen] = useState(false);
 
-  if (isLoading) return <p className="text-sm text-slate-500">Đang tải chi tiết tài liệu…</p>;
+  if (isLoading) return <p className="text-sm text-slate-500">Đang tải…</p>;
   if (!r) {
     return (
       <EmptyState
@@ -36,54 +43,69 @@ export default function ResourceDetailPage() {
     );
   }
 
-  const handleDownload = () => {
+  const saved = Boolean(r.isBookmarked);
+
+  const download = async () => {
     if (!user) {
+      toast.push('Bạn cần đăng nhập để tải tài liệu', 'info');
       nav('/login', { state: { redirect: `/resources/${id}` } });
-      toast.push('Bạn cần đăng nhập để tải tài liệu học tập', 'info');
-      return;
-    }
-
-    if (!r.downloadUrl) {
-      toast.push('Tài liệu chưa có liên kết tải xuống khả dụng hoặc đang được kiểm tra', 'error');
-      return;
-    }
-
-    // Tải xuống trực tiếp từ Presigned GET URL của S3/MinIO
-    const link = document.createElement('a');
-    link.href = r.downloadUrl;
-    link.setAttribute('download', r.title);
-    link.target = '_blank';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    toast.push(`Đang bắt đầu tải “${r.title}” (${r.fileSize})`);
-  };
-
-  const handleToggleBookmark = async () => {
-    if (!user) {
-      nav('/login', { state: { redirect: `/resources/${id}` } });
-      toast.push('Vui lòng đăng nhập để lưu tài liệu vào bộ sưu tập', 'info');
       return;
     }
 
     try {
-      const res = await bookmarkMutation.mutateAsync(id);
-      toast.push(res.bookmarked ? 'Đã lưu vào bộ sưu tập của tôi' : 'Đã xoá khỏi bộ sưu tập');
-    } catch {
-      toast.push('Không thể cập nhật bộ sưu tập, vui lòng thử lại sau', 'error');
+      const res = await downloadMutation.mutateAsync(id);
+      const a = document.createElement('a');
+      a.href = res.downloadUrl;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      if (!res.isExternal) {
+        a.download = res.fileName;
+      }
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      toast.push(`Đã bắt đầu tải “${r.title}” (${r.fileSize})`);
+    } catch (err: any) {
+      toast.push(err?.message || 'Không thể tải tài liệu lúc này', 'error');
     }
   };
 
-  const handleReportSubmit = async (reason: string, detail: string) => {
+  const toggleSave = async () => {
+    if (!user) {
+      toast.push('Bạn cần đăng nhập để lưu vào bộ sưu tập', 'info');
+      nav('/login', { state: { redirect: `/resources/${id}` } });
+      return;
+    }
+    try {
+      const res = await bookmarkMutation.mutateAsync();
+      toast.push(
+        res.bookmarked ? 'Đã lưu vào bộ sưu tập của tôi' : 'Đã xoá khỏi bộ sưu tập'
+      );
+    } catch (err: any) {
+      toast.push(err?.message || 'Không thể cập nhật bộ sưu tập', 'error');
+    }
+  };
+
+  const handleOpenReport = () => {
+    if (!user) {
+      toast.push('Bạn cần đăng nhập để gửi báo cáo vi phạm', 'info');
+      nav('/login', { state: { redirect: `/resources/${id}` } });
+      return;
+    }
+    setReportOpen(true);
+  };
+
+  const handleReportSubmit = async (reason: ReportReason, detail: string) => {
     if (detail.trim().length < 10) {
       toast.push('Mô tả vi phạm tối thiểu 10 ký tự', 'error');
-      return;
+      throw new Error('Validation failed');
     }
     try {
-      await reportMutation.mutateAsync({ id, reason, detail });
-      toast.push('Đã gửi báo cáo vi phạm — Moderator sẽ xem xét và xử lý');
+      await reportMutation.mutateAsync({ id, reason, detail: detail.trim() });
+      toast.push('Đã gửi báo cáo — Moderator sẽ xem xét và xử lý');
     } catch (err: any) {
-      toast.push(err?.message || 'Lỗi gửi báo cáo vi phạm', 'error');
+      toast.push(err?.message || 'Không thể gửi báo cáo vi phạm', 'error');
+      throw err;
     }
   };
 
@@ -98,6 +120,7 @@ export default function ResourceDetailPage() {
           <div className="flex flex-wrap gap-2">
             <Badge color="blue">{TOPIC_LABELS[r.topic]}</Badge>
             <Badge>{RESOURCE_TYPE_LABELS[r.type]}</Badge>
+            {r.level && <Badge color="navy">{RESOURCE_LEVEL_LABELS[r.level]}</Badge>}
             <Badge
               color={
                 r.status === 'PUBLISHED'
@@ -107,14 +130,19 @@ export default function ResourceDetailPage() {
                   : 'red'
               }
             >
-              {r.status === 'PUBLISHED' ? 'Đã xuất bản' : r.status === 'PENDING' ? 'Đang chờ duyệt' : 'Bị từ chối'}
+              {r.status}
             </Badge>
           </div>
+          {r.status === 'REJECTED' && r.rejectionReason && (
+            <div className="mt-3 rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-700">
+              <strong>Lý do từ chối:</strong> {r.rejectionReason}
+            </div>
+          )}
           <p className="mt-3 text-sm leading-relaxed text-slate-700">{r.description}</p>
           <div className="mt-3 flex flex-wrap gap-1">
             {r.tags.map((t) => (
               <span key={t} className="rounded bg-surface px-2 py-0.5 text-xs text-slate-600">
-                #{t}
+                {t}
               </span>
             ))}
           </div>
@@ -127,17 +155,25 @@ export default function ResourceDetailPage() {
               : 'Cộng đồng sinh viên'}
           </p>
           <div className="mt-5 flex flex-wrap gap-2">
-            <Button onClick={handleDownload}>↓ Tải xuống {user ? '' : '(cần đăng nhập)'}</Button>
-            <Button variant="outline" onClick={handleToggleBookmark}>
-              {r.isBookmarked ? '★ Đã lưu vào bộ sưu tập' : '☆ Lưu vào bộ sưu tập'}
+            <Button onClick={download} disabled={downloadMutation.isPending}>
+              {downloadMutation.isPending
+                ? 'Đang tạo link tải…'
+                : `↓ Tải xuống ${user ? '' : '(cần đăng nhập)'}`}
             </Button>
-            <Button variant="outline" onClick={() => setReportOpen(true)}>
+            <Button
+              variant="outline"
+              onClick={toggleSave}
+              disabled={bookmarkMutation.isPending}
+            >
+              {saved ? '★ Đã lưu vào bộ sưu tập' : '☆ Lưu vào bộ sưu tập'}
+            </Button>
+            <Button variant="outline" onClick={handleOpenReport}>
               Báo cáo vi phạm
             </Button>
           </div>
           {!user && (
             <p className="mt-3 text-sm text-amber-700">
-              Guest chỉ xem trước thông tin tài liệu. Đăng nhập để tải toàn bộ tệp và lưu vào bộ sưu tập cá nhân.
+              Guest chỉ xem trước 30% tài liệu. Đăng nhập để tải toàn bộ file qua Presigned URL và lưu bộ sưu tập.
             </p>
           )}
 
@@ -153,18 +189,14 @@ export default function ResourceDetailPage() {
               <dd className="font-medium">{r.downloads.toLocaleString('vi-VN')}</dd>
             </div>
             <div className="flex justify-between">
-              <dt className="text-slate-500">Lượt xem</dt>
-              <dd className="font-medium">{r.views.toLocaleString('vi-VN')}</dd>
-            </div>
-            <div className="flex justify-between">
               <dt className="text-slate-500">Đánh giá</dt>
               <dd className="font-medium">
-                ★ {r.rating} ({r.ratingCount} lượt)
+                ★ {r.rating} ({r.ratingCount})
               </dd>
             </div>
             <div className="flex justify-between">
               <dt className="text-slate-500">Ngày đăng</dt>
-              <dd className="font-medium">{new Date(r.createdAt).toLocaleDateString('vi-VN')}</dd>
+              <dd className="font-medium">{r.createdAt}</dd>
             </div>
           </dl>
           <h3 className="mt-5 font-semibold">Tài liệu liên quan</h3>
