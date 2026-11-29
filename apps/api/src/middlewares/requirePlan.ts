@@ -1,7 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
-import { PlanTier, SubscriptionStatus } from '@prisma/client';
-import { prisma } from '../config/prisma.js';
+import { PlanTier } from '@prisma/client';
 import { sendError } from '../utils/response.js';
+import { resolveEffectiveSubscription } from '../utils/subscription.js';
 
 export function requirePlan(requiredTier: PlanTier) {
   return async (req: Request, res: Response, next: NextFunction) => {
@@ -13,20 +13,16 @@ export function requirePlan(requiredTier: PlanTier) {
       return next();
     }
 
-    const sub = await prisma.subscription.findUnique({
-      where: { userId: req.user.userId },
-    });
+    const sub = await resolveEffectiveSubscription(req.user.userId);
+    req.user.plan = sub.effectiveTier as any;
 
-    const isExpired = sub?.expiresAt && sub.expiresAt < new Date();
-    const isActive = sub && sub.status === SubscriptionStatus.ACTIVE && !isExpired;
-
-    if (!isActive || sub.tier !== PlanTier.PREMIUM) {
+    if (sub.effectiveTier !== PlanTier.PREMIUM) {
       return sendError(
         res,
         'Tính năng này yêu cầu gói dịch vụ PREMIUM',
         403,
         'UPGRADE_REQUIRED',
-        { requiredTier, currentTier: sub?.tier || PlanTier.FREE }
+        { requiredTier, currentTier: sub.effectiveTier }
       );
     }
 

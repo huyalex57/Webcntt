@@ -87,6 +87,51 @@ enum RunStatus {
   CE
 }
 
+enum CourseStatus {
+  DRAFT
+  PENDING
+  PUBLISHED
+  REJECTED
+}
+
+enum CourseLevel {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+}
+
+enum OrderType {
+  COURSE_PURCHASE
+  SUBSCRIPTION_UPGRADE
+}
+
+enum OrderItemType {
+  COURSE
+  SUBSCRIPTION
+}
+
+enum OrderStatus {
+  PENDING
+  PAID
+  FAILED
+  CANCELED
+  REFUNDED
+}
+
+enum PaymentProvider {
+  MOCK_GATEWAY
+  VNPAY
+  MOMO
+  STRIPE
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  REFUNDED
+}
+
 model User {
   id            String    @id @default(cuid())
   email         String    @unique
@@ -109,6 +154,13 @@ model User {
   resourceReviews   ResourceReview[]
   codeSnippets      CodeSnippet[]
   runLogs           RunLog[]
+  instructedCourses Course[]         @relation("CourseInstructor")
+  reviewedCourses   Course[]         @relation("CourseReviewer")
+  enrollments       Enrollment[]
+  lessonProgress    LessonProgress[]
+  courseRatings     CourseRating[]
+  certificates      Certificate[]
+  orders            Order[]
 
   @@map("users")
 }
@@ -355,4 +407,270 @@ model RunLog {
   @@index([userId, createdAt])
   @@index([createdAt])
   @@map("run_logs")
+}
+
+// ==========================================
+// Phase 2B - Module Courses & Certificates (Epic #53)
+// ==========================================
+
+model Course {
+  id              String       @id @default(cuid())
+  slug            String       @unique
+  title           String
+  description     String       @db.Text
+  category        String
+  price           Int          @default(0)
+  originalPrice   Int          @default(0)
+  level           CourseLevel  @default(INTERMEDIATE)
+  status          CourseStatus @default(DRAFT)
+  rejectionReason String?      @db.Text
+  thumbnailUrl    String?
+  hours           Float        @default(0)
+  labsCount       Int          @default(0)
+  certificate     Boolean      @default(true)
+  rating          Float        @default(0)
+  ratingCount     Int          @default(0)
+  studentsCount   Int          @default(0)
+  tags            String[]     @default([])
+  instructorName  String?
+  instructorRole  String       @default("Giảng viên CNTT")
+  instructorId    String
+  reviewedById    String?
+  reviewedAt      DateTime?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  instructor   User             @relation("CourseInstructor", fields: [instructorId], references: [id], onDelete: Cascade)
+  reviewedBy   User?            @relation("CourseReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  sections     Section[]
+  enrollments  Enrollment[]
+  ratings      CourseRating[]
+  certificates Certificate[]
+  orderItems   OrderItem[]
+  progresses   LessonProgress[]
+
+  @@index([status, createdAt])
+  @@index([category])
+  @@index([instructorId])
+  @@map("courses")
+}
+
+model Section {
+  id         String   @id @default(cuid())
+  courseId   String
+  title      String
+  orderIndex Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  course  Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  lessons Lesson[]
+
+  @@index([courseId, orderIndex])
+  @@map("sections")
+}
+
+model Lesson {
+  id              String   @id @default(cuid())
+  sectionId       String
+  title           String
+  description     String?  @db.Text
+  durationMin     Int      @default(15)
+  orderIndex      Int      @default(0)
+  isFreePreview   Boolean  @default(false)
+  videoKey        String?
+  videoUrl        String?
+  attachmentKey   String?
+  contentMarkdown String?  @db.Text
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  section    Section          @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  progresses LessonProgress[]
+
+  @@index([sectionId, orderIndex])
+  @@map("lessons")
+}
+
+model Enrollment {
+  id                String    @id @default(cuid())
+  userId            String
+  courseId          String
+  orderId           String?
+  progress          Int       @default(0)
+  completedLessons  Int       @default(0)
+  totalLessons      Int       @default(0)
+  certificateIssued Boolean   @default(false)
+  enrolledAt        DateTime  @default(now())
+  completedAt       DateTime?
+  updatedAt         DateTime  @updatedAt
+
+  user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course     Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  order      Order?           @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  progresses LessonProgress[]
+
+  @@unique([userId, courseId])
+  @@index([userId])
+  @@index([courseId])
+  @@map("enrollments")
+}
+
+model LessonProgress {
+  id           String   @id @default(cuid())
+  enrollmentId String
+  userId       String
+  courseId     String
+  lessonId     String
+  completedAt  DateTime @default(now())
+
+  enrollment Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course     Course     @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  lesson     Lesson     @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@unique([enrollmentId, lessonId])
+  @@unique([userId, lessonId])
+  @@index([userId, courseId])
+  @@map("lesson_progress")
+}
+
+model CourseRating {
+  id        String   @id @default(cuid())
+  courseId  String
+  userId    String
+  rating    Int
+  comment   String?  @db.Text
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([courseId, userId])
+  @@index([courseId, createdAt])
+  @@map("course_ratings")
+}
+
+model Certificate {
+  id             String   @id @default(cuid())
+  code           String   @unique
+  userId         String
+  courseId       String
+  recipientName  String
+  courseTitle    String
+  instructorName String
+  issuedAt       DateTime @default(now())
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, courseId])
+  @@index([userId])
+  @@map("certificates")
+}
+
+// ==========================================
+// Phase 2B - Module Payments & Orders (Epic #53)
+// ==========================================
+
+model Coupon {
+  id                String    @id @default(cuid())
+  code              String    @unique
+  discountPercent   Int?
+  discountAmount    Int?
+  maxDiscountAmount Int?
+  minOrderAmount    Int       @default(0)
+  maxUses           Int?
+  usedCount         Int       @default(0)
+  expiresAt         DateTime?
+  isActive          Boolean   @default(true)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  orders Order[]
+
+  @@map("coupons")
+}
+
+model Order {
+  id             String          @id @default(cuid())
+  orderCode      String          @unique
+  userId         String
+  type           OrderType
+  status         OrderStatus     @default(PENDING)
+  totalAmount    Int
+  discountAmount Int             @default(0)
+  finalAmount    Int
+  provider       PaymentProvider @default(MOCK_GATEWAY)
+  couponId       String?
+  metadata       Json?
+  paidAt         DateTime?
+  expiresAt      DateTime?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  coupon      Coupon?      @relation(fields: [couponId], references: [id], onDelete: SetNull)
+  items       OrderItem[]
+  payments    Payment[]
+  enrollments Enrollment[]
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+  @@map("orders")
+}
+
+model OrderItem {
+  id           String        @id @default(cuid())
+  orderId      String
+  itemType     OrderItemType
+  courseId     String?
+  planTier     PlanTier?
+  durationDays Int?
+  title        String
+  price        Int
+  quantity     Int           @default(1)
+
+  order  Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  course Course? @relation(fields: [courseId], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+  @@map("order_items")
+}
+
+model Payment {
+  id            String          @id @default(cuid())
+  orderId       String
+  provider      PaymentProvider @default(MOCK_GATEWAY)
+  transactionId String?
+  amount        Int
+  status        PaymentStatus   @default(PENDING)
+  checkoutUrl   String?
+  rawPayload    Json?
+  paidAt        DateTime?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@index([transactionId])
+  @@map("payments")
+}
+
+model WebhookEvent {
+  id             String          @id @default(cuid())
+  provider       PaymentProvider
+  idempotencyKey String          @unique
+  eventType      String
+  orderId        String?
+  payload        Json
+  signature      String
+  status         String          @default("PROCESSED")
+  processedAt    DateTime        @default(now())
+  createdAt      DateTime        @default(now())
+
+  @@index([orderId])
+  @@map("webhook_events")
 }

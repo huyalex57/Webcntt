@@ -52,6 +52,7 @@ const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
 
 interface AuthValue {
   user: User | null;
+  isAuthReady: boolean;
   demoKey: string;
   getToken: () => string | null;
   login: (email: string, password: string) => Promise<User>;
@@ -69,6 +70,9 @@ const AuthCtx = createContext<AuthValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(() => loadJSON<User | null>('session-user', null));
+  const [isAuthReady, setIsAuthReady] = useState<boolean>(
+    () => USE_MOCK || !loadJSON<User | null>('session-user', null)
+  );
   const [demoKey, setDemoKey] = useState<string>(() => {
     const saved = loadJSON<User | null>('session-user', null);
     if (!saved) return 'guest';
@@ -86,20 +90,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Kiểm tra phiên đăng nhập từ Backend khi ứng dụng load (refresh cookie)
   useEffect(() => {
-    if (USE_MOCK) return;
+    if (USE_MOCK) {
+      setIsAuthReady(true);
+      return;
+    }
 
     let mounted = true;
     apiClient<{ accessToken: string; user: User }>('/auth/refresh', { method: 'POST' })
       .then((res) => {
         if (!mounted) return;
         setAccessToken(res.accessToken);
-        persist(res.user, 'student-free');
+        const match = DEMO_IDENTITIES.find((d) => d.user?.email === res.user.email);
+        persist(res.user, match ? match.key : 'student-free');
       })
       .catch(() => {
         if (!mounted) return;
-        // Nếu không có cookie hợp lệ thì chuyển về guest nếu đang không dùng mock
-        if (!loadJSON<User | null>('session-user', null)) {
-          persist(null, 'guest');
+        // Nếu không có cookie refresh hợp lệ thì dọn sạch phiên cũ trong localStorage
+        setAccessToken(null);
+        persist(null, 'guest');
+      })
+      .finally(() => {
+        if (mounted) {
+          setIsAuthReady(true);
         }
       });
 
@@ -288,6 +300,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AuthValue>(
     () => ({
       user,
+      isAuthReady,
       demoKey,
       getToken,
       login,
@@ -302,6 +315,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }),
     [
       user,
+      isAuthReady,
       demoKey,
       getToken,
       login,
@@ -323,4 +337,12 @@ export function useAuth() {
   const ctx = useContext(AuthCtx);
   if (!ctx) throw new Error('useAuth phải dùng trong AuthProvider');
   return ctx;
+}
+
+export function useOptionalAuth() {
+  const ctx = useContext(AuthCtx);
+  return {
+    user: ctx?.user ?? null,
+    isAuthReady: ctx?.isAuthReady ?? true,
+  };
 }

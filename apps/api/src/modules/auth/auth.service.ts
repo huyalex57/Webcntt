@@ -6,6 +6,7 @@ import {
   generateRefreshToken,
   hashToken,
 } from '../../utils/token.js';
+import { resolveEffectiveSubscription } from '../../utils/subscription.js';
 import {
   RegisterInput,
   LoginInput,
@@ -103,7 +104,8 @@ export class AuthService {
       throw { status: 401, message: 'Email hoặc mật khẩu không chính xác', code: 'INVALID_CREDENTIALS' };
     }
 
-    const plan = user.subscription?.tier || PlanTier.FREE;
+    const effectiveSub = await resolveEffectiveSubscription(user.id);
+    const plan = effectiveSub.effectiveTier;
 
     const accessToken = generateAccessToken({
       userId: user.id,
@@ -195,7 +197,8 @@ export class AuthService {
     });
 
     const user = existing.user;
-    const plan = user.subscription?.tier || PlanTier.FREE;
+    const effectiveSub = await resolveEffectiveSubscription(user.id);
+    const plan = effectiveSub.effectiveTier;
 
     const accessToken = generateAccessToken({
       userId: user.id,
@@ -294,12 +297,14 @@ export class AuthService {
       throw { status: 404, message: 'Người dùng không tồn tại', code: 'USER_NOT_FOUND' };
     }
 
+    const effectiveSub = await resolveEffectiveSubscription(user.id);
+
     return {
       id: user.id,
       email: user.email,
       displayName: user.displayName,
       role: user.role,
-      plan: user.subscription?.tier || PlanTier.FREE,
+      plan: effectiveSub.effectiveTier,
       studentId: user.profile?.studentId || undefined,
       university: user.profile?.university || undefined,
       major: user.profile?.major || undefined,
@@ -333,12 +338,14 @@ export class AuthService {
       },
     });
 
+    const effectiveSub = await resolveEffectiveSubscription(updated.id);
+
     return {
       id: updated.id,
       email: updated.email,
       displayName: updated.displayName,
       role: updated.role,
-      plan: updated.subscription?.tier || PlanTier.FREE,
+      plan: effectiveSub.effectiveTier,
       studentId: updated.profile?.studentId || undefined,
       university: updated.profile?.university || undefined,
       major: updated.profile?.major || undefined,
