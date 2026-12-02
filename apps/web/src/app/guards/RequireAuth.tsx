@@ -11,6 +11,14 @@ export function RequireAuth({ children }: { children: React.ReactNode }) {
       </div>
     );
   }
-  if (!user) return <Navigate to="/login" state={{ redirect: location.pathname }} replace />;
+  if (!user) {
+    return (
+      <Navigate
+        to="/login"
+        state={{ redirect: `${location.pathname}${location.search}` }}
+        replace
+      />
+    );
+  }
   return <>{children}</>;
 }

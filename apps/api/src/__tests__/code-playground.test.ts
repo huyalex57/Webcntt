@@ -246,6 +246,51 @@ describe('Code Playground & Judge0 Integration Tests (Issue #36)', () => {
     expect(runLogsCount).toBe(4);
   });
 
+  it('Hoàn trả quota khi gặp lỗi trước/tại Judge0 (400 STDIN_TOO_LARGE, 502 SANDBOX_ERROR, 503 SANDBOX_UNAVAILABLE)', async () => {
+    const quotaBefore = await request(app)
+      .get('/api/v1/code/quota')
+      .set('Authorization', `Bearer ${freeStudentToken}`);
+    expect(quotaBefore.status).toBe(200);
+    const usedBefore = quotaBefore.body.data.used;
+
+    // 1. 400 STDIN_TOO_LARGE không làm tăng quota
+    const stdinErr = await request(app)
+      .post('/api/v1/code/run')
+      .set('Authorization', `Bearer ${freeStudentToken}`)
+      .send({
+        language: 'python',
+        code: 'print(1)',
+        stdin: 'A'.repeat(70_000),
+      });
+    expect(stdinErr.status).toBe(400);
+
+    // 2. 502 SANDBOX_ERROR từ Judge0 không làm tăng quota
+    globalThis.fetch = vi.fn(async () => new Response('Unprocessable Entity', { status: 422 })) as any;
+    const sandbox502 = await request(app)
+      .post('/api/v1/code/run')
+      .set('Authorization', `Bearer ${freeStudentToken}`)
+      .send({ language: 'python', code: 'print(1)', stdin: '' });
+    expect(sandbox502.status).toBe(502);
+    expect(sandbox502.body.error.code).toBe('SANDBOX_ERROR');
+
+    // 3. 503 SANDBOX_UNAVAILABLE (mất kết nối Judge0) không làm tăng quota
+    globalThis.fetch = vi.fn(async () => {
+      throw new Error('ECONNREFUSED');
+    }) as any;
+    const sandbox503 = await request(app)
+      .post('/api/v1/code/run')
+      .set('Authorization', `Bearer ${freeStudentToken}`)
+      .send({ language: 'python', code: 'print(1)', stdin: '' });
+    expect(sandbox503.status).toBe(503);
+    expect(sandbox503.body.error.code).toBe('SANDBOX_UNAVAILABLE');
+
+    const quotaAfter = await request(app)
+      .get('/api/v1/code/quota')
+      .set('Authorization', `Bearer ${freeStudentToken}`);
+    expect(quotaAfter.status).toBe(200);
+    expect(quotaAfter.body.data.used).toBe(usedBefore);
+  });
+
   it('Tài khoản FREE chạy lần thứ 31 trong ngày bị chặn HTTP 429 QUOTA_EXCEEDED', async () => {
     const quotaEmail = `quota_code_${Date.now()}@edu.vn`;
     const reg = await request(app)

@@ -88,6 +88,26 @@ export async function getQuotaUsage(feature: QuotaFeature, userId: string, plan:
   }
 }
 
+const REFUND_QUOTA_LUA = `
+local current = tonumber(redis.call('GET', KEYS[1]) or '0')
+if current and current > 0 then
+  return redis.call('DECR', KEYS[1])
+end
+return 0
+`;
+
+/**
+ * Hoàn trả 1 lượt quota khi request bị lỗi trước/tại dịch vụ downstream (vd. stdin vượt ngưỡng hoặc Judge0 gặp sự cố).
+ */
+export async function refundQuotaUsage(feature: QuotaFeature, userId: string): Promise<void> {
+  const key = getQuotaRedisKey(feature, userId);
+  try {
+    await redis.eval(REFUND_QUOTA_LUA, 1, key);
+  } catch (err) {
+    console.error('Redis quota refund error:', err);
+  }
+}
+
 export function checkQuota(feature: QuotaFeature) {
   return async (req: Request, res: Response, next: NextFunction) => {
     const delegated = quotaDelegate?.(feature);

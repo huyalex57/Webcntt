@@ -16,7 +16,7 @@ import {
   type RunCodeBody,
 } from '@devstudy/shared';
 import { prisma } from '../../config/prisma.js';
-import { getQuotaUsage } from '../../middlewares/checkQuota.js';
+import { getQuotaUsage, refundQuotaUsage } from '../../middlewares/checkQuota.js';
 import { executeInJudge0 } from './judge0.service.js';
 
 export function getPlanSandboxLimits(plan: PlanTier) {
@@ -98,26 +98,36 @@ export async function runCode(
   const limits = getPlanSandboxLimits(plan);
   const stdinBytes = Buffer.byteLength(body.stdin ?? '', 'utf8');
 
-  if (stdinBytes > limits.maxStdinBytes) {
-    throw {
-      status: 400,
-      code: 'STDIN_TOO_LARGE',
-      message: `Kích thước dữ liệu đầu vào (stdin) vượt quá giới hạn ${Math.round(
-        limits.maxStdinBytes / 1024
-      )}KB của gói ${plan}. Nâng cấp PREMIUM để nhập stdin lên tới 1MB.`,
-    };
+  let language: Awaited<ReturnType<typeof resolveLanguage>>;
+  let result: Awaited<ReturnType<typeof executeInJudge0>>;
+
+  try {
+    if (stdinBytes > limits.maxStdinBytes) {
+      throw {
+        status: 400,
+        code: 'STDIN_TOO_LARGE',
+        message: `Kích thước dữ liệu đầu vào (stdin) vượt quá giới hạn ${Math.round(
+          limits.maxStdinBytes / 1024
+        )}KB của gói ${plan}. Nâng cấp PREMIUM để nhập stdin lên tới 1MB.`,
+      };
+    }
+
+    language = await resolveLanguage(body.language, body.languageId);
+
+    result = await executeInJudge0({
+      sourceCode: body.code,
+      languageId: language.judge0Id,
+      stdin: body.stdin ?? '',
+      cpuTimeLimitS: limits.cpuTimeLimitS,
+      wallTimeLimitS: limits.wallTimeLimitS,
+      memoryLimitKb: limits.memoryLimitKb,
+    });
+  } catch (err) {
+    if (quota) {
+      await refundQuotaUsage('code_run', userId);
+    }
+    throw err;
   }
-
-  const language = await resolveLanguage(body.language, body.languageId);
-
-  const result = await executeInJudge0({
-    sourceCode: body.code,
-    languageId: language.judge0Id,
-    stdin: body.stdin ?? '',
-    cpuTimeLimitS: limits.cpuTimeLimitS,
-    wallTimeLimitS: limits.wallTimeLimitS,
-    memoryLimitKb: limits.memoryLimitKb,
-  });
 
   await prisma.runLog.create({
     data: {
