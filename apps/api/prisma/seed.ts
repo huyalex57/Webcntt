@@ -16,7 +16,7 @@ import {
   CourseLevel,
 } from '@prisma/client';
 import argon2 from 'argon2';
-import { seedMissingCourses } from './seed-courses.js';
+import { seedAllCourses } from './seed-courses.js';
 import { seedPracticeBankAndHistory } from './seed-questions.js';
 
 const prisma = new PrismaClient();
@@ -1494,375 +1494,22 @@ int main() {
   console.log(`✓ Seeded ${seedAuditLogs.length} audit log records`);
 
   // ==========================================
-  // Seed Sample Courses, Sections, Lessons, Coupons & Enrollments (Epic #53)
-  // Synchronized with apps/web/src/lib/seed/courses.ts (c1..c9) + PENDING course
+  // Seed Courses & Sections/Lessons for AI Learning Path (c1–c10) + Epic #53 PENDING Course
+  // Synchronized with apps/api/prisma/seed-courses.ts & apps/web/src/lib/seed/courses.ts
   // ==========================================
   const studentId = studentFreeId;
   const lecturerId = lecturerFreeId;
   const lecturerBaoId = userMap.get('bao.tq@hust.edu.vn') ?? lecturerId;
+  const lecturerVietId = userMap.get('viet.lh@devstudy.edu.vn') ?? lecturerBaoId;
+  const instructorIdByName: Record<string, string> = {
+    'ThS. Tạ Quang Bảo': lecturerBaoId,
+    'TS. Trần Minh Tuấn': lecturerId,
+    'KTS. Lê Hoàng Việt': lecturerVietId,
+  };
+
+  await seedAllCourses(prisma, lecturerBaoId, instructorIdByName);
 
   const seedCourses = [
-    {
-      id: 'c1',
-      slug: 'lap-trinh-web-fullstack-react-nodejs-postgresql',
-      title: 'Lập trình Web Fullstack với React, Node.js & PostgreSQL',
-      description:
-        'Xây dựng ứng dụng web hoàn chỉnh: React + TypeScript, REST API với Express, JWT auth, Prisma và deploy lên Vercel/AWS.',
-      category: 'Frontend & Fullstack',
-      price: 490000,
-      originalPrice: 1250000,
-      level: CourseLevel.INTERMEDIATE,
-      status: CourseStatus.PUBLISHED,
-      hours: 42,
-      labsCount: 35,
-      rating: 4.9,
-      ratingCount: 1248,
-      studentsCount: 4820,
-      tags: ['React', 'Node.js', 'PostgreSQL'],
-      instructorName: 'ThS. Trần Anh Tuấn',
-      instructorRole: 'Senior Principal Architect',
-      instructorId: lecturerBaoId,
-      sections: [
-        {
-          id: 'c1-s1',
-          title: 'Nền tảng React & TypeScript',
-          lessons: [
-            { id: 'c1-s1-l1', title: 'Component & Props', durationMin: 25, isFreePreview: true, contentMarkdown: '### Component & Props\nXây dựng Functional Component chuẩn TypeScript và tối ưu render trong React 18.' },
-            { id: 'c1-s1-l2', title: 'Hooks chuyên sâu', durationMin: 32, isFreePreview: true, contentMarkdown: '### Hooks chuyên sâu\nLàm chủ useEffect, useMemo, useCallback và xây dựng Custom Hooks.' },
-            { id: 'c1-s1-l3', title: 'State management', durationMin: 28, isFreePreview: true, contentMarkdown: '### State Management\nKết hợp TanStack Query cho server state và Context API.' },
-          ],
-        },
-        {
-          id: 'c1-s2',
-          title: 'Backend với Node.js & Express',
-          lessons: [
-            { id: 'c1-s2-l1', title: 'REST API design', durationMin: 30, isFreePreview: false, contentMarkdown: '### REST API Design\nKiến trúc phân tầng Route -> Controller -> Service kèm Zod validation.' },
-            { id: 'c1-s2-l2', title: 'JWT & Refresh Token Rotation', durationMin: 35, isFreePreview: false, contentMarkdown: '### JWT & Rotation\nAccess Token in-memory, HttpOnly Cookie và phát hiện reuse token.' },
-            { id: 'c1-s2-l3', title: 'Prisma & PostgreSQL', durationMin: 40, isFreePreview: false, contentMarkdown: '### Prisma & PostgreSQL\nThiết kế ERD, transaction nguyên tử và chỉ mục tối ưu.' },
-          ],
-        },
-        {
-          id: 'c1-s3',
-          title: 'Deploy & vận hành',
-          lessons: [
-            { id: 'c1-s3-l1', title: 'Docker hoá ứng dụng', durationMin: 30, isFreePreview: false, contentMarkdown: '### Docker\nMulti-stage build và docker-compose cho môi trường production.' },
-            { id: 'c1-s3-l2', title: 'CI/CD với GitHub Actions', durationMin: 28, isFreePreview: false, contentMarkdown: '### CI/CD\nTự động chạy test, type-check, migrate và deploy.' },
-          ],
-        },
-      ],
-    },
-    {
-      id: 'c2',
-      slug: 'chinh-phuc-dsa-nang-cao-luyen-thi-icpc',
-      title: 'Chinh phục DSA nâng cao & luyện thi ICPC / Big Tech',
-      description:
-        '150 bài LeetCode Hard, đồ thị, quy hoạch động, segment tree và chiến thuật thi đấu ICPC.',
-      category: 'Thuật toán & ICPC',
-      price: 349000,
-      originalPrice: 850000,
-      level: CourseLevel.ADVANCED,
-      status: CourseStatus.PUBLISHED,
-      hours: 48,
-      labsCount: 150,
-      rating: 4.98,
-      ratingCount: 2400,
-      studentsCount: 6100,
-      tags: ['C++', 'DSA', 'ICPC'],
-      instructorName: 'Lê Bảo Long',
-      instructorRole: 'ACM-ICPC Asia Finalist',
-      instructorId: lecturerId,
-      sections: [
-        {
-          id: 'c2-s1',
-          title: 'Đồ thị nâng cao',
-          lessons: [
-            { id: 'c2-s1-l1', title: 'Dijkstra & Floyd', durationMin: 30, isFreePreview: true, contentMarkdown: '### Đường đi ngắn nhất\nTriển khai Priority Queue O((V+E) log V) trong C++.' },
-            { id: 'c2-s1-l2', title: 'MST: Kruskal & Prim', durationMin: 28, isFreePreview: true, contentMarkdown: '### Cây khung nhỏ nhất\nDisjoint Set Union với Path Compression & Union by Rank.' },
-          ],
-        },
-        {
-          id: 'c2-s2',
-          title: 'Quy hoạch động',
-          lessons: [
-            { id: 'c2-s2-l1', title: 'DP trên cây', durationMin: 35, isFreePreview: false, contentMarkdown: '### Tree DP\nKỹ thuật Rerooting và tính toán đường kính cây.' },
-            { id: 'c2-s2-l2', title: 'DP bitmask', durationMin: 40, isFreePreview: false, contentMarkdown: '### Bitmask DP\nBài toán TSP và tối ưu trạng thái tập con.' },
-          ],
-        },
-      ],
-    },
-    {
-      id: 'c3',
-      slug: 'kien-truc-microservices-golang-grpc-kafka',
-      title: 'Kiến trúc Microservices với Go, gRPC và Kafka',
-      description:
-        'Thiết kế hệ thống phân tán: gRPC services, event-driven với Kafka, Saga pattern, Kubernetes và Prometheus/Grafana.',
-      category: 'Backend & Microservices',
-      price: 299000,
-      originalPrice: 750000,
-      level: CourseLevel.ADVANCED,
-      status: CourseStatus.PUBLISHED,
-      hours: 38,
-      labsCount: 45,
-      rating: 4.9,
-      ratingCount: 1200,
-      studentsCount: 2300,
-      tags: ['Go', 'gRPC', 'Kafka'],
-      instructorName: 'KTS. Lê Hoàng Việt',
-      instructorRole: 'Principal Solutions Architect',
-      instructorId: lecturerBaoId,
-      sections: [
-        {
-          id: 'c3-s1',
-          title: 'Nền tảng Microservices',
-          lessons: [
-            { id: 'c3-s1-l1', title: 'Chia bounded context', durationMin: 30, isFreePreview: true, contentMarkdown: '### Bounded Context\nPhân tách miền nghiệp vụ theo Domain-Driven Design.' },
-            { id: 'c3-s1-l2', title: 'gRPC & Protobuf', durationMin: 35, isFreePreview: false, contentMarkdown: '### gRPC\nĐịnh nghĩa contract .proto và giao tiếp hiệu năng cao.' },
-          ],
-        },
-        {
-          id: 'c3-s2',
-          title: 'Event-driven & Saga',
-          lessons: [
-            { id: 'c3-s2-l1', title: 'Kafka producer/consumer', durationMin: 32, isFreePreview: false, contentMarkdown: '### Apache Kafka\nĐảm bảo delivery và xử lý idempotent consumer.' },
-            { id: 'c3-s2-l2', title: 'Saga pattern', durationMin: 38, isFreePreview: false, contentMarkdown: '### Saga & Outbox\nQuản lý giao dịch phân tán và compensating transaction.' },
-          ],
-        },
-      ],
-    },
-    {
-      id: 'c4',
-      slug: 'fullstack-web-hien-dai-nextjs-15-typescript',
-      title: 'Fullstack Web hiện đại với Next.js 15, TypeScript & PostgreSQL',
-      description:
-        'App Router, Server Components, Prisma, auth và deploy — 2 đồ án lớn thực chiến.',
-      category: 'Frontend & Fullstack',
-      price: 279000,
-      originalPrice: 650000,
-      level: CourseLevel.INTERMEDIATE,
-      status: CourseStatus.PUBLISHED,
-      hours: 32,
-      labsCount: 20,
-      rating: 4.88,
-      ratingCount: 980,
-      studentsCount: 3100,
-      tags: ['Next.js', 'TypeScript'],
-      instructorName: 'Đặng Nhật Minh',
-      instructorRole: 'Lead Frontend Engineer',
-      instructorId: lecturerBaoId,
-      sections: [
-        {
-          id: 'c4-s1',
-          title: 'Next.js App Router',
-          lessons: [
-            { id: 'c4-s1-l1', title: 'Routing & Layout', durationMin: 25, isFreePreview: true, contentMarkdown: '### App Router\nNested layouts, loading states và error boundaries.' },
-            { id: 'c4-s1-l2', title: 'Server Components', durationMin: 30, isFreePreview: false, contentMarkdown: '### RSC\nStreaming SSR và tối ưu bundle size.' },
-          ],
-        },
-        {
-          id: 'c4-s2',
-          title: 'Data & Auth',
-          lessons: [
-            { id: 'c4-s2-l1', title: 'Prisma ORM', durationMin: 32, isFreePreview: false, contentMarkdown: '### Prisma ORM\nTruy vấn dữ liệu an toàn kiểu trong Server Actions.' },
-            { id: 'c4-s2-l2', title: 'Auth & bảo mật', durationMin: 28, isFreePreview: false, contentMarkdown: '### Bảo mật Next.js\nCSRF protection, session cookies và RBAC.' },
-          ],
-        },
-      ],
-    },
-    {
-      id: 'c5',
-      slug: 'devops-thuc-chien-docker-k8s-cicd-aws',
-      title: 'DevOps thực chiến: Docker, K8s, CI/CD Pipeline & AWS',
-      description:
-        '25 bài lab hạ tầng: container, Kubernetes, Terraform, AWS IAM và pipeline tự động.',
-      category: 'DevOps & Cloud',
-      price: 399000,
-      originalPrice: 920000,
-      level: CourseLevel.ADVANCED,
-      status: CourseStatus.PUBLISHED,
-      hours: 40,
-      labsCount: 25,
-      rating: 4.94,
-      ratingCount: 1500,
-      studentsCount: 2700,
-      tags: ['Docker', 'K8s', 'AWS'],
-      instructorName: 'Vũ Kiên Cường',
-      instructorRole: 'DevOps Lead',
-      instructorId: lecturerBaoId,
-      sections: [
-        {
-          id: 'c5-s1',
-          title: 'Container & Docker',
-          lessons: [
-            { id: 'c5-s1-l1', title: 'Dockerfile tối ưu', durationMin: 28, isFreePreview: true, contentMarkdown: '### Multi-stage Dockerfile\nTối ưu layer caching và giảm dung lượng image.' },
-            { id: 'c5-s1-l2', title: 'docker-compose', durationMin: 25, isFreePreview: false, contentMarkdown: '### Docker Compose\nHealthcheck, volumes và mạng nội bộ giữa services.' },
-          ],
-        },
-        {
-          id: 'c5-s2',
-          title: 'Kubernetes & Cloud',
-          lessons: [
-            { id: 'c5-s2-l1', title: 'K8s cơ bản', durationMin: 35, isFreePreview: false, contentMarkdown: '### Kubernetes\nPod, Deployment, Service và Ingress.' },
-            { id: 'c5-s2-l2', title: 'Terraform & IAM', durationMin: 30, isFreePreview: false, contentMarkdown: '### Infrastructure as Code\nQuản lý hạ tầng AWS bằng Terraform.' },
-          ],
-        },
-      ],
-    },
-    {
-      id: 'c6',
-      slug: 'tri-tue-nhan-tao-pytorch-va-llms',
-      title: 'Trí tuệ nhân tạo với PyTorch & LLMs',
-      description:
-        'Mạng nơ-ron, fine-tuning mô hình ngôn ngữ, RAG và triển khai ứng dụng AI.',
-      category: 'Data Science & AI',
-      price: 459000,
-      originalPrice: 990000,
-      level: CourseLevel.ADVANCED,
-      status: CourseStatus.PUBLISHED,
-      hours: 35,
-      labsCount: 18,
-      rating: 4.91,
-      ratingCount: 1100,
-      studentsCount: 1900,
-      tags: ['PyTorch', 'LLM'],
-      instructorName: 'TS. Phạm Thu Hà',
-      instructorRole: 'AI Researcher',
-      instructorId: lecturerId,
-      sections: [
-        {
-          id: 'c6-s1',
-          title: 'Nền tảng học sâu',
-          lessons: [
-            { id: 'c6-s1-l1', title: 'PyTorch cơ bản', durationMin: 30, isFreePreview: true, contentMarkdown: '### PyTorch\nTensor operations, Autograd và nn.Module.' },
-            { id: 'c6-s1-l2', title: 'Huấn luyện mô hình', durationMin: 35, isFreePreview: false, contentMarkdown: '### Training Loop\nLoss function, Optimizer và Regularization.' },
-          ],
-        },
-        {
-          id: 'c6-s2',
-          title: 'LLM & RAG',
-          lessons: [
-            { id: 'c6-s2-l1', title: 'Prompt engineering', durationMin: 28, isFreePreview: false, contentMarkdown: '### Prompt Engineering\nStructured JSON output và đánh giá chất lượng.' },
-            { id: 'c6-s2-l2', title: 'RAG pipeline', durationMin: 32, isFreePreview: false, contentMarkdown: '### RAG\nChunking, Embedding và Vector Retrieval.' },
-          ],
-        },
-      ],
-    },
-    {
-      id: 'c7',
-      slug: 'co-so-du-lieu-quan-he-sql-toi-uu',
-      title: 'Cơ sở dữ liệu quan hệ & SQL từ cơ bản đến tối ưu',
-      description:
-        'Thiết kế ERD, chuẩn hoá, transaction, index và tối ưu truy vấn với PostgreSQL.',
-      category: 'Data Science & AI',
-      price: 199000,
-      originalPrice: 450000,
-      level: CourseLevel.BEGINNER,
-      status: CourseStatus.PUBLISHED,
-      hours: 24,
-      labsCount: 12,
-      rating: 4.85,
-      ratingCount: 870,
-      studentsCount: 5400,
-      tags: ['SQL', 'PostgreSQL'],
-      instructorName: 'TS. Nguyễn Văn An',
-      instructorRole: 'Giảng viên CSDL',
-      instructorId: lecturerId,
-      sections: [
-        {
-          id: 'c7-s1',
-          title: 'Mô hình quan hệ',
-          lessons: [
-            { id: 'c7-s1-l1', title: 'ERD & chuẩn hoá', durationMin: 28, isFreePreview: true, contentMarkdown: '### Chuẩn hoá CSDL\nThiết kế lược đồ quan hệ chuẩn 1NF, 2NF, 3NF và BCNF.' },
-            { id: 'c7-s1-l2', title: 'SQL cơ bản', durationMin: 30, isFreePreview: true, contentMarkdown: '### SQL Cơ bản\nJOIN, GROUP BY, CTE và Window Functions.' },
-          ],
-        },
-        {
-          id: 'c7-s2',
-          title: 'Tối ưu & Transaction',
-          lessons: [
-            { id: 'c7-s2-l1', title: 'Index & EXPLAIN', durationMin: 32, isFreePreview: false, contentMarkdown: '### Index B-Tree\nĐọc kế hoạch thực thi với EXPLAIN ANALYZE.' },
-            { id: 'c7-s2-l2', title: 'Transaction & Isolation', durationMin: 30, isFreePreview: false, contentMarkdown: '### ACID & Isolation\nRead Committed, Repeatable Read, Serializable và tránh Deadlock.' },
-          ],
-        },
-      ],
-    },
-    {
-      id: 'c8',
-      slug: 'he-dieu-hanh-lap-trinh-song-song-posix-threads',
-      title: 'Hệ điều hành & lập trình song song đa luồng (POSIX Threads)',
-      description:
-        'Tiến trình, luồng, đồng bộ hoá, deadlock và lập trình đa luồng thực chiến.',
-      category: 'Thuật toán & ICPC',
-      price: 249000,
-      originalPrice: 600000,
-      level: CourseLevel.INTERMEDIATE,
-      status: CourseStatus.PUBLISHED,
-      hours: 28,
-      labsCount: 14,
-      rating: 4.87,
-      ratingCount: 640,
-      studentsCount: 2100,
-      tags: ['C', 'POSIX'],
-      instructorName: 'TS. Trần Minh Tuấn',
-      instructorRole: 'Giảng viên Hệ điều hành',
-      instructorId: lecturerId,
-      sections: [
-        {
-          id: 'c8-s1',
-          title: 'Tiến trình & luồng',
-          lessons: [
-            { id: 'c8-s1-l1', title: 'Quản lý tiến trình', durationMin: 30, isFreePreview: true, contentMarkdown: '### Tiến trình\nfork(), exec(), wait() và lập lịch CPU.' },
-            { id: 'c8-s1-l2', title: 'POSIX Threads', durationMin: 32, isFreePreview: false, contentMarkdown: '### Pthreads\npthread_create, pthread_join và chia sẻ bộ nhớ.' },
-          ],
-        },
-        {
-          id: 'c8-s2',
-          title: 'Đồng bộ hoá',
-          lessons: [
-            { id: 'c8-s2-l1', title: 'Mutex & Semaphore', durationMin: 30, isFreePreview: false, contentMarkdown: '### Đồng bộ hoá\nGiải quyết bài toán Producer-Consumer.' },
-            { id: 'c8-s2-l2', title: 'Deadlock', durationMin: 28, isFreePreview: false, contentMarkdown: '### Deadlock\nĐiều kiện Coffman và thuật toán Banker.' },
-          ],
-        },
-      ],
-    },
-    {
-      id: 'c9',
-      slug: 'lap-trinh-huong-doi-tuong-java-design-pattern',
-      title: 'Lập trình hướng đối tượng với Java & Design Pattern',
-      description:
-        'OOP chuyên sâu: SOLID, các pattern thông dụng và xây dựng dự án Java hoàn chỉnh.',
-      category: 'Frontend & Fullstack',
-      price: 229000,
-      originalPrice: 550000,
-      level: CourseLevel.BEGINNER,
-      status: CourseStatus.PUBLISHED,
-      hours: 30,
-      labsCount: 16,
-      rating: 4.82,
-      ratingCount: 760,
-      studentsCount: 3900,
-      tags: ['Java', 'OOP'],
-      instructorName: 'ThS. Lê Thị Mai',
-      instructorRole: 'Giảng viên OOP',
-      instructorId: lecturerId,
-      sections: [
-        {
-          id: 'c9-s1',
-          title: 'OOP cốt lõi',
-          lessons: [
-            { id: 'c9-s1-l1', title: 'Lớp & đối tượng', durationMin: 25, isFreePreview: true, contentMarkdown: '### Lớp & Đối tượng\nTính đóng gói, constructor và access modifiers.' },
-            { id: 'c9-s1-l2', title: 'Kế thừa & đa hình', durationMin: 30, isFreePreview: true, contentMarkdown: '### Kế thừa & Đa hình\nAbstract class, Interface và nguyên lý SOLID.' },
-          ],
-        },
-        {
-          id: 'c9-s2',
-          title: 'Design Pattern',
-          lessons: [
-            { id: 'c9-s2-l1', title: 'Factory & Singleton', durationMin: 28, isFreePreview: false, contentMarkdown: '### Creational Patterns\nÁp dụng Factory Method và Thread-safe Singleton.' },
-            { id: 'c9-s2-l2', title: 'Observer & Strategy', durationMin: 30, isFreePreview: false, contentMarkdown: '### Behavioral Patterns\nGiảm coupling với Observer và Strategy Pattern.' },
-          ],
-        },
-      ],
-    },
     {
       id: 'c-pending-1',
       slug: 'an-toan-ung-dung-web-owasp-top-10',
@@ -1985,7 +1632,7 @@ int main() {
       }
     }
   }
-  console.log(`✓ Seeded ${seedCourses.length} courses with sections & lessons`);
+  console.log(`✓ Seeded ${seedCourses.length} additional PENDING course(s)`);
 
   // Seed Sample Coupons (idempotent upsert)
   const seedCoupons = [
@@ -2027,13 +1674,18 @@ int main() {
   // Seed Sample Enrollments & Certificate for huy.nd@edu.vn (idempotent)
   const c1Enrollment = await prisma.enrollment.upsert({
     where: { userId_courseId: { userId: studentId, courseId: 'c1' } },
-    update: {},
+    update: {
+      progress: 17,
+      completedLessons: 2,
+      totalLessons: 12,
+      certificateIssued: false,
+    },
     create: {
       userId: studentId,
       courseId: 'c1',
-      progress: 25,
+      progress: 17,
       completedLessons: 2,
-      totalLessons: 8,
+      totalLessons: 12,
       certificateIssued: false,
     },
   });
@@ -2047,36 +1699,54 @@ int main() {
 
   const c7Enrollment = await prisma.enrollment.upsert({
     where: { userId_courseId: { userId: studentId, courseId: 'c7' } },
-    update: {},
+    update: {
+      progress: 100,
+      completedLessons: 8,
+      totalLessons: 8,
+      certificateIssued: true,
+    },
     create: {
       userId: studentId,
       courseId: 'c7',
       progress: 100,
-      completedLessons: 4,
-      totalLessons: 4,
+      completedLessons: 8,
+      totalLessons: 8,
       certificateIssued: true,
       completedAt: new Date(),
     },
   });
+  const c7AllLessonIds = [
+    'c7-s1-l1',
+    'c7-s1-l2',
+    'c7-s1-l3',
+    'c7-s2-l1',
+    'c7-s2-l2',
+    'c7-s3-l1',
+    'c7-s3-l2',
+    'c7-s3-l3',
+  ];
   await prisma.lessonProgress.createMany({
-    data: [
-      { enrollmentId: c7Enrollment.id, userId: studentId, courseId: 'c7', lessonId: 'c7-s1-l1' },
-      { enrollmentId: c7Enrollment.id, userId: studentId, courseId: 'c7', lessonId: 'c7-s1-l2' },
-      { enrollmentId: c7Enrollment.id, userId: studentId, courseId: 'c7', lessonId: 'c7-s2-l1' },
-      { enrollmentId: c7Enrollment.id, userId: studentId, courseId: 'c7', lessonId: 'c7-s2-l2' },
-    ],
+    data: c7AllLessonIds.map((lessonId) => ({
+      enrollmentId: c7Enrollment.id,
+      userId: studentId,
+      courseId: 'c7',
+      lessonId,
+    })),
     skipDuplicates: true,
   });
   const certCode = 'CERT-2026-CSDL-HUYND';
   await prisma.certificate.upsert({
     where: { userId_courseId: { userId: studentId, courseId: 'c7' } },
-    update: {},
+    update: {
+      courseTitle: 'Cơ sở dữ liệu quan hệ & Tối ưu hoá SQL thực chiến với PostgreSQL',
+      instructorName: 'TS. Nguyễn Văn An',
+    },
     create: {
       code: certCode,
       userId: studentId,
       courseId: 'c7',
       recipientName: 'Nguyễn Đức Huy',
-      courseTitle: 'Cơ sở dữ liệu quan hệ & SQL từ cơ bản đến tối ưu',
+      courseTitle: 'Cơ sở dữ liệu quan hệ & Tối ưu hoá SQL thực chiến với PostgreSQL',
       instructorName: 'TS. Nguyễn Văn An',
     },
   });
@@ -2119,10 +1789,6 @@ int main() {
   }
   console.log(`✓ Seeded ${sampleCourseRatings.length} sample course ratings`);
 
-
-  // Supplement any missing courses from seed-courses.ts (e.g. c10) without overwriting c1–c9
-  await seedMissingCourses(prisma, lecturerBaoId);
-
   // Seed SkillProfiles cho học viên
   const studentLinh = await prisma.user.findUnique({ where: { email: 'linh.tt@edu.vn' } });
   if (studentLinh) {
@@ -2143,12 +1809,43 @@ int main() {
 
     // Seed Enrollments cho linh.tt@edu.vn (khớp SEED_ENROLLMENTS trên FE)
     const demoEnrollments = [
-      { courseId: 'c1', progress: 63, completedLessons: 5, totalLessons: 8, certificateIssued: false },
-      { courseId: 'c7', progress: 100, completedLessons: 4, totalLessons: 4, certificateIssued: true },
-      { courseId: 'c2', progress: 25, completedLessons: 1, totalLessons: 4, certificateIssued: false },
+      {
+        courseId: 'c1',
+        progress: 67,
+        completedLessons: 8,
+        totalLessons: 12,
+        certificateIssued: false,
+        completedLessonIds: [
+          'c1-s1-l1',
+          'c1-s1-l2',
+          'c1-s1-l3',
+          'c1-s2-l1',
+          'c1-s2-l2',
+          'c1-s2-l3',
+          'c1-s3-l1',
+          'c1-s3-l2',
+        ],
+      },
+      {
+        courseId: 'c7',
+        progress: 100,
+        completedLessons: 8,
+        totalLessons: 8,
+        certificateIssued: true,
+        completedLessonIds: c7AllLessonIds,
+      },
+      {
+        courseId: 'c2',
+        progress: 20,
+        completedLessons: 2,
+        totalLessons: 10,
+        certificateIssued: false,
+        completedLessonIds: ['c2-s1-l1', 'c2-s1-l2'],
+      },
     ];
     for (const en of demoEnrollments) {
-      await prisma.enrollment.upsert({
+      const { completedLessonIds, ...enrollmentData } = en;
+      const enrollment = await prisma.enrollment.upsert({
         where: { userId_courseId: { userId: studentLinh.id, courseId: en.courseId } },
         update: {
           progress: en.progress,
@@ -2156,7 +1853,16 @@ int main() {
           totalLessons: en.totalLessons,
           certificateIssued: en.certificateIssued,
         },
-        create: { userId: studentLinh.id, ...en },
+        create: { userId: studentLinh.id, ...enrollmentData },
+      });
+      await prisma.lessonProgress.createMany({
+        data: completedLessonIds.map((lessonId) => ({
+          enrollmentId: enrollment.id,
+          userId: studentLinh.id,
+          courseId: en.courseId,
+          lessonId,
+        })),
+        skipDuplicates: true,
       });
     }
     console.log(`✓ Seeded SkillProfiles & Enrollments for ${studentLinh.email}`);

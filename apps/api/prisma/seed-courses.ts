@@ -544,10 +544,11 @@ async function upsertSeedCourse(
 
 export async function seedAllCourses(
   prisma: PrismaClient,
-  defaultInstructorId?: string
+  defaultInstructorId?: string,
+  instructorIdByName: Record<string, string> = {}
 ): Promise<void> {
-  let instructorId = defaultInstructorId;
-  if (!instructorId) {
+  let fallbackId = defaultInstructorId;
+  if (!fallbackId) {
     const fallbackInstructor = await prisma.user.findFirst({
       where: { role: { in: ['LECTURER', 'ADMIN'] } },
       select: { id: true },
@@ -555,11 +556,12 @@ export async function seedAllCourses(
     if (!fallbackInstructor) {
       throw new Error('Cannot seed courses without an existing LECTURER or ADMIN user');
     }
-    instructorId = fallbackInstructor.id;
+    fallbackId = fallbackInstructor.id;
   }
 
   for (const c of SEED_COURSES_DATA) {
-    await upsertSeedCourse(prisma, c, instructorId);
+    const mappedInstructorId = instructorIdByName[c.instructor] ?? fallbackId;
+    await upsertSeedCourse(prisma, c, mappedInstructorId);
   }
 
   console.log(`✓ Seeded ${SEED_COURSES_DATA.length} courses (c1–c10) with sections & lessons`);
@@ -567,7 +569,8 @@ export async function seedAllCourses(
 
 export async function seedMissingCourses(
   prisma: PrismaClient,
-  defaultInstructorId: string
+  defaultInstructorId: string,
+  instructorIdByName: Record<string, string> = {}
 ): Promise<number> {
   const existing = await prisma.course.findMany({
     where: { id: { in: SEED_COURSES_DATA.map((c) => c.id) } },
@@ -577,7 +580,8 @@ export async function seedMissingCourses(
   const missing = SEED_COURSES_DATA.filter((c) => !existingIds.has(c.id));
 
   for (const c of missing) {
-    await upsertSeedCourse(prisma, c, defaultInstructorId);
+    const mappedInstructorId = instructorIdByName[c.instructor] ?? defaultInstructorId;
+    await upsertSeedCourse(prisma, c, mappedInstructorId);
   }
 
   if (missing.length > 0) {
