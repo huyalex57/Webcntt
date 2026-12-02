@@ -17,6 +17,7 @@ export interface AiReviewConfig {
   readonly databaseUrl: string;
   readonly llmProvider: 'gemini' | 'fake';
   readonly llmModel: string;
+  readonly llmFallbackModels: readonly string[];
   readonly llmApiKey: string;
   readonly llmBaseUrl: string;
   readonly llmTimeoutMs: number;
@@ -58,6 +59,20 @@ function validateAiReviewDatabaseUrl(value: string): string | null {
   return null;
 }
 
+function parseFallbackModels(raw: string | undefined, primaryModel: string): readonly string[] {
+  if (!raw) return Object.freeze([]);
+  const seen = new Set<string>(primaryModel ? [primaryModel] : []);
+  const result: string[] = [];
+  for (const part of raw.split(',')) {
+    const trimmed = part.trim();
+    if (trimmed && !seen.has(trimmed)) {
+      seen.add(trimmed);
+      result.push(trimmed);
+    }
+  }
+  return Object.freeze(result);
+}
+
 const enabledConfigSchema = z
   .object({
     AI_REVIEW_ENABLED: z.literal('true'),
@@ -65,6 +80,7 @@ const enabledConfigSchema = z
     AI_REVIEW_LLM_PROVIDER: z.enum(['gemini', 'fake']).default('gemini'),
     // Bắt buộc truyền từ env — tuyệt đối KHÔNG đặt giá trị model mặc định cứng trong code
     AI_REVIEW_LLM_MODEL: z.string().trim().min(1, 'AI_REVIEW_LLM_MODEL is required (no hardcoded default)'),
+    AI_REVIEW_LLM_FALLBACK_MODELS: z.string().optional(),
     AI_REVIEW_LLM_API_KEY: z.string().default(''),
     AI_REVIEW_LLM_BASE_URL: z
       .string()
@@ -121,6 +137,7 @@ export function loadAiReviewConfig(envSource: NodeJS.ProcessEnv = process.env): 
       databaseUrl: '',
       llmProvider: 'fake',
       llmModel: '',
+      llmFallbackModels: Object.freeze([]),
       llmApiKey: '',
       llmBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
       llmTimeoutMs: 20_000,
@@ -139,6 +156,7 @@ export function loadAiReviewConfig(envSource: NodeJS.ProcessEnv = process.env): 
     AI_REVIEW_DATABASE_URL: envSource.AI_REVIEW_DATABASE_URL,
     AI_REVIEW_LLM_PROVIDER: envSource.AI_REVIEW_LLM_PROVIDER || undefined,
     AI_REVIEW_LLM_MODEL: envSource.AI_REVIEW_LLM_MODEL,
+    AI_REVIEW_LLM_FALLBACK_MODELS: envSource.AI_REVIEW_LLM_FALLBACK_MODELS || undefined,
     AI_REVIEW_LLM_API_KEY: envSource.AI_REVIEW_LLM_API_KEY ?? '',
     AI_REVIEW_LLM_BASE_URL: envSource.AI_REVIEW_LLM_BASE_URL || undefined,
     AI_REVIEW_LLM_TIMEOUT_MS: envSource.AI_REVIEW_LLM_TIMEOUT_MS || undefined,
@@ -162,6 +180,7 @@ export function loadAiReviewConfig(envSource: NodeJS.ProcessEnv = process.env): 
     databaseUrl: d.AI_REVIEW_DATABASE_URL,
     llmProvider: d.AI_REVIEW_LLM_PROVIDER,
     llmModel: d.AI_REVIEW_LLM_MODEL,
+    llmFallbackModels: parseFallbackModels(d.AI_REVIEW_LLM_FALLBACK_MODELS, d.AI_REVIEW_LLM_MODEL),
     llmApiKey: d.AI_REVIEW_LLM_API_KEY,
     llmBaseUrl: d.AI_REVIEW_LLM_BASE_URL.replace(/\/+$/, ''),
     llmTimeoutMs: d.AI_REVIEW_LLM_TIMEOUT_MS,

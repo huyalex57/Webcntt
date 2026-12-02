@@ -143,7 +143,22 @@ describe('Phase 1 — @devstudy/ai-review standalone module', () => {
       expect(cfg.enabled).toBe(true);
       expect(cfg.llmProvider).toBe('fake');
       expect(cfg.llmModel).toBe('fake-v1');
+      expect(cfg.llmFallbackModels).toEqual([]);
       expect(cfg.quotaFailMode).toBe('closed');
+    });
+
+    it('parses AI_REVIEW_LLM_FALLBACK_MODELS (trims, deduplicates, and excludes primary model)', () => {
+      const cfg = loadAiReviewConfig({
+        AI_REVIEW_ENABLED: 'true',
+        AI_REVIEW_DATABASE_URL: TEST_AI_REVIEW_DB_URL,
+        AI_REVIEW_LLM_PROVIDER: 'gemini',
+        AI_REVIEW_LLM_MODEL: 'gemini-flash-lite-latest',
+        AI_REVIEW_LLM_FALLBACK_MODELS:
+          ' gemini-3.5-flash-lite , gemini-flash-lite-latest , , gemini-3.8-flash , gemini-3.5-flash-lite ',
+        AI_REVIEW_LLM_API_KEY: 'test-key-from-env',
+      });
+      expect(cfg.llmModel).toBe('gemini-flash-lite-latest');
+      expect(cfg.llmFallbackModels).toEqual(['gemini-3.5-flash-lite', 'gemini-3.8-flash']);
     });
   });
 

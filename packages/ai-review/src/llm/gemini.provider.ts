@@ -10,6 +10,8 @@ export interface GeminiProviderOptions {
   apiKey: string;
   /** Model ID supplied strictly via AI_REVIEW_LLM_MODEL env (never hardcoded). */
   modelId: string;
+  /** Optional ordered fallback model IDs supplied via AI_REVIEW_LLM_FALLBACK_MODELS env. */
+  fallbackModelIds?: readonly string[];
   baseUrl?: string;
   defaultTimeoutMs?: number;
   defaultMaxOutputTokens?: number;
@@ -83,6 +85,7 @@ function classifyHttpStatus(status: number): {
 export class GeminiProvider implements LLMProvider {
   readonly name = 'gemini';
   readonly modelId: string;
+  readonly candidateModels: readonly string[];
 
   private readonly apiKey: string;
   private readonly baseUrl: string;
@@ -113,7 +116,18 @@ export class GeminiProvider implements LLMProvider {
       });
     }
 
+    const seenModels = new Set<string>([modelId]);
+    const fallbacks: string[] = [];
+    for (const rawFallback of options.fallbackModelIds ?? []) {
+      const trimmed = rawFallback.trim();
+      if (trimmed && !seenModels.has(trimmed)) {
+        seenModels.add(trimmed);
+        fallbacks.push(trimmed);
+      }
+    }
+
     this.modelId = modelId;
+    this.candidateModels = Object.freeze([modelId, ...fallbacks]);
     this.apiKey = apiKey;
     this.baseUrl = (options.baseUrl ?? DEFAULT_GEMINI_BASE_URL).replace(/\/+$/, '');
     this.defaultTimeoutMs = options.defaultTimeoutMs ?? 20_000;
@@ -124,13 +138,17 @@ export class GeminiProvider implements LLMProvider {
     this.sleepFn = options.sleepFn ?? defaultSleep;
   }
 
-  async generate(request: LLMGenerateRequest): Promise<LLMGenerateResponse> {
-    const startedAt = Date.now();
+  private async generateForModel(
+    currentModelId: string,
+    request: LLMGenerateRequest,
+    hasNextModel: boolean,
+    startedAt: number
+  ): Promise<LLMGenerateResponse> {
     const timeoutMs = request.timeoutMs ?? this.defaultTimeoutMs;
     const maxOutputTokens = request.maxOutputTokens ?? this.defaultMaxOutputTokens;
     const temperature = request.temperature ?? 0.2;
 
-    const endpoint = `${this.baseUrl}/models/${encodeURIComponent(this.modelId)}:generateContent`;
+    const endpoint = `${this.baseUrl}/models/${encodeURIComponent(currentModelId)}:generateContent`;
 
     const generationConfig: Record<string, unknown> = {
       temperature,
@@ -199,7 +217,10 @@ export class GeminiProvider implements LLMProvider {
             httpStatus: response.status,
           });
 
-          if (!retryable || attempt >= this.maxRetries) {
+          // Move straight to next fallback model on rate limit instead of burning retries on an exhausted model
+          const shouldStopModel =
+            !retryable || (hasNextModel && response.status === 429) || attempt >= this.maxRetries;
+          if (shouldStopModel) {
             throw lastError;
           }
           continue;
@@ -245,7 +266,7 @@ export class GeminiProvider implements LLMProvider {
 
         return {
           text,
-          modelId: this.modelId,
+          modelId: currentModelId,
           provider: this.name,
           usage: {
             inputTokens,
@@ -258,7 +279,9 @@ export class GeminiProvider implements LLMProvider {
       } catch (err) {
         if (err instanceof LLMProviderError) {
           lastError = err;
-          if (!err.retryable || attempt >= this.maxRetries) {
+          const shouldStopModel =
+            !err.retryable || (hasNextModel && err.httpStatus === 429) || attempt >= this.maxRetries;
+          if (shouldStopModel) {
             throw err;
           }
           continue;
@@ -294,6 +317,41 @@ export class GeminiProvider implements LLMProvider {
       lastError ??
       new LLMProviderError({
         message: 'Gemini API request failed unexpectedly',
+        code: 'LLM_UPSTREAM_ERROR',
+        provider: this.name,
+        retryable: false,
+      })
+    );
+  }
+
+  async generate(request: LLMGenerateRequest): Promise<LLMGenerateResponse> {
+    const startedAt = Date.now();
+    let lastError: LLMProviderError | null = null;
+
+    for (let i = 0; i < this.candidateModels.length; i++) {
+      const currentModelId = this.candidateModels[i];
+      const hasNextModel = i < this.candidateModels.length - 1;
+
+      try {
+        return await this.generateForModel(currentModelId, request, hasNextModel, startedAt);
+      } catch (err) {
+        if (!(err instanceof LLMProviderError)) {
+          throw err;
+        }
+        lastError = err;
+        const canTryFallback =
+          hasNextModel &&
+          (err.retryable || err.httpStatus === 404 || err.code === 'LLM_EMPTY_RESPONSE');
+        if (!canTryFallback) {
+          throw err;
+        }
+      }
+    }
+
+    throw (
+      lastError ??
+      new LLMProviderError({
+        message: 'Gemini API request failed across all candidate models',
         code: 'LLM_UPSTREAM_ERROR',
         provider: this.name,
         retryable: false,

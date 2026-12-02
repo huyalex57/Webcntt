@@ -26,6 +26,7 @@ export function createLlmProvider(
       return new GeminiProvider({
         apiKey: config.llmApiKey,
         modelId: config.llmModel,
+        fallbackModelIds: config.llmFallbackModels,
         baseUrl: config.llmBaseUrl,
         defaultTimeoutMs: config.llmTimeoutMs,
         defaultMaxOutputTokens: config.llmMaxOutputTokens,

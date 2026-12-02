@@ -332,6 +332,126 @@ describe('Phase 7 — LLMProvider (Gemini/Fake), AI Review Enrichment, Guardrail
         code: 'LLM_TIMEOUT',
       });
     });
+
+    it('switches immediately to fallback model on 429 and falls back after 503 retries; does NOT fall back on 401', async () => {
+      const secretKey = 'AIzaSyFallbackTestSecretKey1234567890';
+      const calledUrls429: string[] = [];
+
+      const fetch429ThenOk: typeof fetch = async (input, init) => {
+        const url = String(input);
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        expect(headers['x-goog-api-key']).toBe(secretKey);
+        expect(url).not.toContain(secretKey);
+        calledUrls429.push(url);
+
+        if (url.includes('/models/gemini-3.8-flash:generateContent')) {
+          return new Response(JSON.stringify({ error: { message: 'Quota exceeded' } }), {
+            status: 429,
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            candidates: [{ content: { parts: [{ text: '{"ok":true}' }] }, finishReason: 'STOP' }],
+            usageMetadata: { promptTokenCount: 50, candidatesTokenCount: 20, totalTokenCount: 70 },
+          }),
+          { status: 200 }
+        );
+      };
+
+      const pFallback429 = new GeminiProvider({
+        apiKey: secretKey,
+        modelId: 'gemini-3.8-flash',
+        fallbackModelIds: ['gemini-flash-lite-latest', 'gemini-3.5-flash-lite'],
+        maxRetries: 2,
+        retryBaseDelayMs: 0,
+        fetchFn: fetch429ThenOk,
+        sleepFn: async () => {},
+      });
+
+      const res429 = await pFallback429.generate({ systemInstruction: 'S', userPrompt: 'U' });
+      expect(res429.modelId).toBe('gemini-flash-lite-latest');
+      expect(calledUrls429).toHaveLength(2);
+      expect(calledUrls429[0]).toContain('/models/gemini-3.8-flash:generateContent');
+      expect(calledUrls429[1]).toContain('/models/gemini-flash-lite-latest:generateContent');
+
+      // 503 retries maxRetries on primary, then succeeds on fallback model #2
+      const calledUrls503: string[] = [];
+      const fetch503ThenOk: typeof fetch = async (input) => {
+        const url = String(input);
+        calledUrls503.push(url);
+        if (url.includes('/models/primary-m:generateContent')) {
+          return new Response(JSON.stringify({ error: { message: 'Service unavailable' } }), {
+            status: 503,
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            candidates: [{ content: { parts: [{ text: '{"via":"fallback"}' }] }, finishReason: 'STOP' }],
+          }),
+          { status: 200 }
+        );
+      };
+
+      const pFallback503 = new GeminiProvider({
+        apiKey: secretKey,
+        modelId: 'primary-m',
+        fallbackModelIds: ['fallback-m'],
+        maxRetries: 1,
+        retryBaseDelayMs: 0,
+        fetchFn: fetch503ThenOk,
+        sleepFn: async () => {},
+      });
+
+      const res503 = await pFallback503.generate({ systemInstruction: 'S', userPrompt: 'U' });
+      expect(res503.modelId).toBe('fallback-m');
+      expect(calledUrls503).toHaveLength(3); // 2 attempts on primary-m + 1 on fallback-m
+
+      // 401 -> fail immediately without touching fallback models
+      const calledUrls401: string[] = [];
+      const fetch401: typeof fetch = async (input) => {
+        calledUrls401.push(String(input));
+        return new Response(JSON.stringify({ error: { message: `Bad key ${secretKey}` } }), {
+          status: 401,
+        });
+      };
+
+      const pNoFallback401 = new GeminiProvider({
+        apiKey: secretKey,
+        modelId: 'primary-m',
+        fallbackModelIds: ['fallback-m'],
+        maxRetries: 1,
+        retryBaseDelayMs: 0,
+        fetchFn: fetch401,
+        sleepFn: async () => {},
+      });
+
+      await expect(
+        pNoFallback401.generate({ systemInstruction: 'S', userPrompt: 'U' })
+      ).rejects.toMatchObject({
+        code: 'LLM_AUTH_ERROR',
+      });
+      expect(calledUrls401).toHaveLength(1);
+
+      // All candidate models failing -> throws LLMProviderError (triggers rule_based fallback in service)
+      const fetchAll429: typeof fetch = async () =>
+        new Response(JSON.stringify({ error: { message: 'All exhausted' } }), { status: 429 });
+
+      const pAllFail = new GeminiProvider({
+        apiKey: secretKey,
+        modelId: 'm1',
+        fallbackModelIds: ['m2'],
+        maxRetries: 1,
+        retryBaseDelayMs: 0,
+        fetchFn: fetchAll429,
+        sleepFn: async () => {},
+      });
+
+      await expect(
+        pAllFail.generate({ systemInstruction: 'S', userPrompt: 'U' })
+      ).rejects.toMatchObject({
+        code: 'LLM_RATE_LIMITED',
+      });
+    });
   });
 
   describe('AI Review Summary (POST /summary) — token metering, zero PII, quota 429 & deterministic fallback', () => {
