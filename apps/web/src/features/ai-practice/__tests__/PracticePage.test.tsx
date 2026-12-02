@@ -515,4 +515,164 @@ describe('Phase 8 — PracticePage (Core Practice API + Plug-and-Play AI Review)
       '/pricing'
     );
   });
+
+  it('Hỗ trợ 2 lựa chọn (Ngân hàng đề 20 câu vs Gemini tạo 10 câu mới) và hiển thị lộ trình các khoá học', async () => {
+    mockAuthUser = {
+      id: 'u-stu-gemini',
+      email: 'linh.tt@edu.vn',
+      displayName: 'Trần Thị Linh',
+      role: 'STUDENT',
+      plan: 'PREMIUM',
+      emailVerified: true,
+    };
+
+    let capturedGeminiPayload: any = null;
+    globalThis.fetch = vi.fn(async (input, init) => {
+      const url = String(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+
+      if (url.includes('/ai-review/status')) {
+        return jsonResponse({ data: { enabled: true }, error: null });
+      }
+      if (url.includes('/ai-review/quota')) {
+        return jsonResponse({
+          data: {
+            plan: 'PREMIUM',
+            timezone: 'Asia/Ho_Chi_Minh',
+            subscriptionStartedAt: '2026-11-01T00:00:00.000Z',
+            quotas: {
+              exam_sets: {
+                metric: 'exam_sets',
+                period: 'daily',
+                periodKey: '2026-12-01',
+                used: 0,
+                limit: 30,
+                remaining: 30,
+                resetAt: '2026-12-02T00:00:00+07:00',
+              },
+              llm_tokens: {
+                metric: 'llm_tokens',
+                period: 'monthly',
+                periodKey: '2026-12-01',
+                used: 0,
+                limit: 5000000,
+                remaining: 5000000,
+                resetAt: '2027-01-01T00:00:00+07:00',
+              },
+            },
+          },
+          error: null,
+        });
+      }
+      if (url.includes('/ai-review/recommendations')) {
+        return jsonResponse({
+          data: {
+            generated_at: '2026-12-01T00:00:00.000Z',
+            source: 'rule_based',
+            cold_start: false,
+            total_answers_analyzed: 10,
+            weak_topics: ['CSDL'],
+            spaced_review_due_count: 0,
+            recommended_next_topics: ['CSDL'],
+            recommended_difficulty: 'adaptive',
+            recommended_roadmaps: [],
+            masteries: [],
+          },
+          error: null,
+        });
+      }
+      if (url.includes('/ai-review/exam-sets')) {
+        return jsonResponse({ data: [], error: null });
+      }
+      if (url.includes('/learning-paths')) {
+        return jsonResponse({
+          data: [
+            {
+              id: 'lp-c7',
+              courseId: 'c7',
+              courseTitle: 'Cơ sở dữ liệu quan hệ & Tối ưu hoá SQL thực chiến với PostgreSQL',
+              userId: 'u-stu-gemini',
+              targetGoal: 'Làm chủ SQL & Index',
+              currentLevel: 'TRUNG_BINH',
+              hoursPerWeek: 6,
+              aiSummary: 'Lộ trình tối ưu SQL qua 3 chặng.',
+              modelName: 'gemini-3.1-flash-lite',
+              progressPercent: 33,
+              createdAt: '2026-12-01T00:00:00.000Z',
+              updatedAt: '2026-12-01T00:00:00.000Z',
+              milestones: [
+                {
+                  id: 'm1',
+                  learningPathId: 'lp-c7',
+                  orderIndex: 1,
+                  title: 'Thiết kế ERD & Chuẩn hoá',
+                  description: 'Mô tả chặng 1',
+                  estimatedHours: 4,
+                  passingScore: 70,
+                  status: 'COMPLETED',
+                  lessonIds: ['c7-s1-l1'],
+                  quizQuestions: [],
+                  remediation: null,
+                },
+              ],
+            },
+          ],
+          error: null,
+        });
+      }
+      if (url.includes('/practice/gemini-set') && method === 'POST') {
+        capturedGeminiPayload = JSON.parse(String(init?.body ?? '{}'));
+        return jsonResponse(
+          {
+            data: {
+              setId: 'gemini-set-1',
+              goal: capturedGeminiPayload.goal,
+              source: 'llm',
+              modelName: 'gemini-3.1-flash-lite',
+              rationale: 'Sinh 10 câu hỏi mới bởi Gemini.',
+              questions: Array.from({ length: 10 }, (_, i) => ({
+                id: `gq-${i + 1}`,
+                topic: 'CSDL',
+                level: 'TRUNG_BINH',
+                type: 'MCQ',
+                difficulty: 'MEDIUM',
+                difficultyLabel: 'Trung bình',
+                prompt: `Câu hỏi Gemini số ${i + 1}`,
+                code: null,
+                options: ['Đáp án A', 'Đáp án B', 'Đáp án C', 'Đáp án D'],
+                tags: ['gemini-generated'],
+                estimatedTimeSec: 45,
+              })),
+            },
+            error: null,
+          },
+          201
+        );
+      }
+      if (url.includes('/practice/skill-profiles') || url.includes('/practice/attempts')) {
+        return jsonResponse({ data: [], error: null });
+      }
+      return jsonResponse({ data: null, error: null }, 404);
+    }) as typeof fetch;
+
+    renderPage();
+
+    // Lộ trình của các khoá học hiển thị ngay trong vùng ai-roadmap-suggestions
+    await waitFor(() => {
+      expect(screen.getByTestId('course-learning-paths-section')).toBeInTheDocument();
+      expect(screen.getByTestId('course-path-card-c7')).toBeInTheDocument();
+    });
+    expect(screen.getByText(/Thiết kế ERD & Chuẩn hoá/)).toBeInTheDocument();
+
+    // Chuyển sang Lựa chọn 2: Dùng Gemini tạo mới (10 câu)
+    fireEvent.click(screen.getByTestId('ai-review-mode-gemini'));
+    fireEvent.click(screen.getByRole('button', { name: /Dùng Gemini tạo bộ câu hỏi mới \(10 câu\)/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('question-player')).toBeInTheDocument();
+    });
+    expect(capturedGeminiPayload.count).toBe(10);
+    expect(screen.getByText(/Câu 1 \/ 10/)).toBeInTheDocument();
+    expect(screen.getByText('Câu hỏi Gemini số 1')).toBeInTheDocument();
+  });
 });

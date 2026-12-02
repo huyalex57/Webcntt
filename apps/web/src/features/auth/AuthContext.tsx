@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { PlanTier, Role, User, UpdateProfileInput } from '@devstudy/shared';
+import { FEATURE_FLAGS } from '../../lib/features';
 import { loadJSON, saveJSON } from '../../lib/utils';
 import { apiClient, refreshSession, setAccessToken, getAccessToken } from '../../lib/api-client';
 
@@ -71,13 +72,20 @@ const AuthCtx = createContext<AuthValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
-  const [user, setUser] = useState<User | null>(() => loadJSON<User | null>('session-user', null));
+  const [user, setUser] = useState<User | null>(() => {
+    const saved = loadJSON<User | null>('session-user', null);
+    if (!FEATURE_FLAGS.lecturerFlow && saved?.role === 'LECTURER') {
+      saveJSON('session-user', null);
+      return null;
+    }
+    return saved;
+  });
   const [isAuthReady, setIsAuthReady] = useState<boolean>(
     () => USE_MOCK || loadJSON<User | null>('session-user', null) === null
   );
   const [demoKey, setDemoKey] = useState<string>(() => {
     const saved = loadJSON<User | null>('session-user', null);
-    if (!saved) return 'guest';
+    if (!saved || (!FEATURE_FLAGS.lecturerFlow && saved.role === 'LECTURER')) return 'guest';
     const match = DEMO_IDENTITIES.find((d) => d.user?.email === saved.email || d.user?.id === saved.id);
     return match ? match.key : 'student-free';
   });
@@ -107,6 +115,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     refreshSession<User>()
       .then((res) => {
         if (!mounted) return;
+        if (!FEATURE_FLAGS.lecturerFlow && res.user.role === 'LECTURER') {
+          setAccessToken(null);
+          persist(null, 'guest');
+          return;
+        }
         const match = DEMO_IDENTITIES.find((d) => d.user?.email === res.user.email);
         persist(res.user, match ? match.key : 'student-free');
       })
@@ -202,7 +215,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const switchDemo = useCallback(async (key: string) => {
     const d = DEMO_IDENTITIES.find((x) => x.key === key);
-    if (!d || !d.user) {
+    if (!d || !d.user || (!FEATURE_FLAGS.lecturerFlow && d.user.role === 'LECTURER')) {
       if (!USE_MOCK) {
         try {
           await apiClient('/auth/logout', { method: 'POST' });

@@ -15,6 +15,8 @@ import {
   useResolveReport,
 } from '../features/resources/api';
 import { useAuth } from '../features/auth/AuthContext';
+import { CreateCourseModal } from '../features/courses/components';
+import { FEATURE_FLAGS } from '../lib/features';
 import { useToast } from '../lib/toast';
 import { canModerate, isAdmin } from '../lib/gating';
 import {
@@ -44,6 +46,7 @@ export default function AdminPage() {
 
   const [rejectTarget, setRejectTarget] = useState<Resource | null>(null);
   const [rejectReason, setRejectReason] = useState('');
+  const [createCourseOpen, setCreateCourseOpen] = useState(false);
 
   if (!allowed) {
     return (
@@ -230,6 +233,28 @@ export default function AdminPage() {
       </Card>
 
       {isAdmin(session) && (
+        <Card className="mt-4 flex flex-wrap items-center justify-between gap-3 p-5">
+          <div>
+            <h3 className="font-semibold">Quản trị khoá học trực tuyến (ADMIN)</h3>
+            <p className="mt-1 text-sm text-slate-600">
+              Tạo mới và xuất bản khoá học trực tuyến kèm đề cương chương/bài học lên hệ thống.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              onClick={() => setCreateCourseOpen(true)}
+              data-testid="admin-create-course-btn"
+            >
+              + Tạo khoá học trực tuyến
+            </Button>
+            <Link to="/courses">
+              <Button variant="outline">Xem danh sách khoá học</Button>
+            </Link>
+          </div>
+        </Card>
+      )}
+
+      {isAdmin(session) && (
         <Card className="mt-4 p-5">
           <h3 className="font-semibold">Quản trị người dùng &amp; gói (ADMIN)</h3>
           <p className="mt-1 text-sm text-slate-600">
@@ -253,7 +278,9 @@ export default function AdminPage() {
                   { n: 'TS. Trần Minh Tuấn (tuan.tm@hust.edu.vn)', r: 'LECTURER', p: 'FREE' },
                   { n: 'ThS. Tạ Quang Bảo (bao.tq@hust.edu.vn)', r: 'LECTURER', p: 'PREMIUM' },
                   { n: 'Ban Kiểm Duyệt Nội Dung (mod@devstudy.edu.vn)', r: 'MODERATOR', p: 'FREE' },
-                ].map((u) => (
+                ]
+                  .filter((u) => FEATURE_FLAGS.lecturerFlow || u.r !== 'LECTURER')
+                  .map((u) => (
                   <tr key={u.n} className="border-b">
                     <td className="py-2 font-medium">{u.n}</td>
                     <td>{u.r}</td>
@@ -314,6 +341,13 @@ export default function AdminPage() {
           </div>
         </div>
       </Modal>
+      {/* Create Course Modal (ADMIN only) */}
+      {isAdmin(session) && (
+        <CreateCourseModal
+          open={createCourseOpen}
+          onClose={() => setCreateCourseOpen(false)}
+        />
+      )}
     </div>
   );
 }

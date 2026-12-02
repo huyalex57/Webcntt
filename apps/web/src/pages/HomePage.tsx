@@ -3,6 +3,7 @@ import { useResources } from '../features/resources/api';
 import { useCourses } from '../features/courses/api';
 import { Badge, Button, Card } from '../components/ui';
 import { formatVND } from '../lib/utils';
+import { FEATURE_FLAGS } from '../lib/features';
 import { useAuth } from '../features/auth/AuthContext';
 
 export default function HomePage() {
@@ -53,7 +54,13 @@ export default function HomePage() {
             <Card key={c.id} className="p-5"><Badge color="navy">{c.category}</Badge><h3 className="mt-2 font-semibold leading-snug">{c.title}</h3><p className="mt-1 text-sm text-slate-600">{c.instructor} · ★ {c.rating} ({c.ratingCount})</p><p className="mt-2 text-sm"><span className="font-bold text-primary">{formatVND(c.price)}</span> <span className="text-slate-400 line-through">{formatVND(c.originalPrice)}</span></p><Link to={`/courses/${c.id}`} className="mt-3 inline-block text-sm font-semibold text-primary">Xem đề cương →</Link></Card>
           ))}
         </div>
-        <Card className="mt-8 p-6 text-center"><h3 className="text-lg font-bold">Đang có mã phòng thi?</h3><p className="mt-1 text-sm text-slate-600">Nhập mã tham gia để vào kỳ thi được giảng viên mời.</p><Link to="/exams"><Button className="mt-3">Vào thi →</Button></Link></Card>
+        {FEATURE_FLAGS.examsFlow && (
+          <Card className="mt-8 p-6 text-center">
+            <h3 className="text-lg font-bold">Đang có mã phòng thi?</h3>
+            <p className="mt-1 text-sm text-slate-600">Nhập mã tham gia để vào kỳ thi được giảng viên mời.</p>
+            <Link to="/exams"><Button className="mt-3">Vào thi →</Button></Link>
+          </Card>
+        )}
       </section>
     </div>
   );

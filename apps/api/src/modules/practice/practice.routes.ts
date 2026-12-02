@@ -7,6 +7,7 @@ import { PracticeController } from './practice.controller.js';
 export const practiceRouter = Router();
 
 practiceRouter.get('/questions', requireAuth, PracticeController.listQuestions);
+practiceRouter.post('/gemini-set', requireAuth, PracticeController.generateGeminiSet);
 practiceRouter.post(
   '/attempts',
   requireAuth,

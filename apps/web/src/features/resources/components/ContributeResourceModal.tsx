@@ -21,6 +21,7 @@ import {
   usePresignUpload,
 } from '../api';
 import { useToast } from '../../../lib/toast';
+import { FEATURE_FLAGS } from '../../../lib/features';
 import { Button } from '../../../components/ui/Button';
 import { Field } from '../../../components/ui/Field';
 import { Input } from '../../../components/ui/Input';
@@ -209,7 +210,9 @@ export function ContributeResourceModal({ open, onClose }: ContributeResourceMod
     <Modal open={open} onClose={busy ? () => {} : onClose} title="Đóng góp tài liệu học tập CNTT" maxWidth="xl">
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
         <p className="text-xs text-slate-500">
-          Tài liệu bạn chia sẻ sẽ được kiểm duyệt bởi Giảng viên &amp; Kiểm duyệt viên trước khi xuất bản công khai.
+          Tài liệu bạn chia sẻ sẽ được kiểm duyệt bởi{' '}
+          {FEATURE_FLAGS.lecturerFlow ? 'Giảng viên & Kiểm duyệt viên' : 'Kiểm duyệt viên'} trước
+          khi xuất bản công khai.
         </p>
 
         {/* Mode toggle */}

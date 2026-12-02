@@ -102,6 +102,31 @@ export class LearningPathService {
   }
 
   /**
+   * Lấy danh sách toàn bộ lộ trình học tập các khoá học của sinh viên hiện tại
+   */
+  static async listUserPaths(userId: string) {
+    const paths = await prisma.learningPath.findMany({
+      where: { userId },
+      orderBy: { updatedAt: 'desc' },
+      include: {
+        course: { select: { title: true } },
+        milestones: {
+          orderBy: { orderIndex: 'asc' },
+          include: {
+            remediations: {
+              where: { resolved: false },
+              orderBy: { createdAt: 'desc' },
+              take: 1,
+            },
+          },
+        },
+      },
+    });
+
+    return paths.map((p) => this.formatLearningPath(p));
+  }
+
+  /**
    * Lấy lộ trình hiện tại của sinh viên trong khoá học
    */
   static async getPath(userId: string, courseId: string) {

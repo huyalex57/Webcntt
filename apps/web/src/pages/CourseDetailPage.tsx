@@ -60,8 +60,11 @@ export default function CourseDetailPage() {
 
   const handleGeneratePath = async (formData: any) => {
     try {
-      await generatePathMutation.mutateAsync(formData);
-      toast.push('AI Gemini 4 Hydrogen Medium đã tạo lộ trình thích ứng thành công!', 'success');
+      const createdPath = await generatePathMutation.mutateAsync(formData);
+      toast.push(
+        `Google Gemini (${createdPath.modelName}) đã tạo lộ trình thích ứng thành công!`,
+        'success'
+      );
     } catch (err: any) {
       toast.push(err.message || 'Lỗi khi tạo lộ trình học tập', 'error');
     }
@@ -121,6 +124,7 @@ export default function CourseDetailPage() {
             <LearningPathTimeline
               path={learningPath}
               courseId={id}
+              sections={c.sections}
               onReviewLesson={handleReviewLesson}
             />
           ) : (enrollment || paid) ? (
@@ -130,7 +134,7 @@ export default function CourseDetailPage() {
                   <span className="text-xs font-bold uppercase tracking-wider text-indigo-700">
                     Trợ lý Học tập Thông minh
                   </span>
-                  <Badge color="navy">Gemini 4 Hydrogen Medium</Badge>
+                  <Badge color="navy">Google Gemini AI</Badge>
                 </div>
                 <h4 className="font-bold text-slate-900 text-sm mt-0.5">
                   Bạn chưa tạo Lộ trình học tập thích ứng cho khoá học này
@@ -210,7 +214,7 @@ export default function CourseDetailPage() {
             </Button>
           )}
           <p className="mt-3 text-xs text-slate-500">
-            Học viên gói Premium được mở khoá tính năng Lộ trình học tập thích ứng với Gemini 4 Hydrogen Medium.
+            Học viên gói Premium được mở khoá tính năng Lộ trình học tập thích ứng với Google Gemini AI.
           </p>
         </Card>
       </div>

@@ -23,6 +23,7 @@ const envSchema = z.object({
   CODE_RUN_RATE_LIMIT_PER_MIN: z.string().default('60').transform((v) => parseInt(v, 10)),
   GEMINI_API_KEY: z.string().default(''),
   GEMINI_MODEL: z.string().default('gemini-4-hydrogen-medium'),
+  GEMINI_FALLBACK_MODELS: z.string().default('gemini-3.1-flash-lite,gemini-3.8-flash,gemini-3.5-flash'),
   GEMINI_TIMEOUT_MS: z.string().default('25000').transform((v) => parseInt(v, 10)),
 });
 

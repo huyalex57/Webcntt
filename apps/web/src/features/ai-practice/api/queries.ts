@@ -17,12 +17,14 @@ import {
   fetchPracticeQuestions,
   fetchPracticeSkillProfiles,
   generateAiReviewSummary,
+  generateGeminiPracticeSet,
   probeAiReviewStatus,
   submitPracticeAttempt,
 } from './client';
 import type {
   AiReviewExamSetCreateRequest,
   AiReviewSummaryRequest,
+  GenerateGeminiPracticeSetRequest,
 } from './types';
 
 export const practiceQueryKeys = {
@@ -154,3 +156,8 @@ export const useGenerateAiReviewSummary = () => {
     },
   });
 };
+
+export const useGenerateGeminiPracticeSet = () =>
+  useMutation({
+    mutationFn: (payload: GenerateGeminiPracticeSetRequest) => generateGeminiPracticeSet(payload),
+  });

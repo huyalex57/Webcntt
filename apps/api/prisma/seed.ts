@@ -14,6 +14,7 @@ import {
   RunStatus,
 } from '@prisma/client';
 import argon2 from 'argon2';
+import { seedAllCourses } from './seed-courses.js';
 import { seedPracticeBankAndHistory } from './seed-questions.js';
 
 const prisma = new PrismaClient();
@@ -1491,167 +1492,9 @@ int main() {
   console.log(`✓ Seeded ${seedAuditLogs.length} audit log records`);
 
   // ==========================================
-  // Seed Courses & Sections/Lessons for AI Learning Path
+  // Seed Courses & Sections/Lessons for AI Learning Path (c1–c10)
   // ==========================================
-  const seedCoursesData = [
-    {
-      id: 'c1',
-      slug: 'fullstack-web-react-nodejs-postgresql',
-      title: 'Lập trình Web Fullstack với React, Node.js, Express 5 & PostgreSQL',
-      description: 'Xây dựng nền tảng web hoàn chỉnh theo kiến trúc Monorepo: React + TypeScript, TanStack Query, REST API với Express 5, xác thực JWT + Refresh Token Rotation, Prisma ORM, Redis cache/quota và deploy Docker.',
-      instructor: 'ThS. Tạ Quang Bảo',
-      instructorRole: 'Giảng viên Hệ thống Thông tin · HUST',
-      category: 'Frontend & Fullstack',
-      price: 490000,
-      originalPrice: 1250000,
-      rating: 4.9,
-      ratingCount: 1248,
-      students: 4820,
-      hours: 42,
-      lessonsCount: 6,
-      labs: 35,
-      level: 'Trung cấp',
-      tags: ['React', 'Node.js', 'Express 5', 'PostgreSQL', 'Prisma'],
-      certificate: true,
-      sections: [
-        {
-          id: 'c1-s1',
-          title: 'Chương 1: Kiến trúc Monorepo, React & TypeScript',
-          order: 1,
-          lessons: [
-            { id: 'c1-s1-l1', title: 'Thiết lập Monorepo & chia sẻ Zod Schema giữa FE/BE', durationMin: 25, free: true, order: 1 },
-            { id: 'c1-s1-l2', title: 'Component Architecture, Custom Hooks & React Hook Form', durationMin: 32, free: true, order: 2 },
-            { id: 'c1-s1-l3', title: 'Quản lý Server State với TanStack Query & StaleTime', durationMin: 28, free: true, order: 3 },
-          ],
-        },
-        {
-          id: 'c1-s2',
-          title: 'Chương 2: Backend REST API với Node.js & Express 5',
-          order: 2,
-          lessons: [
-            { id: 'c1-s2-l1', title: 'Thiết kế RESTful API chuẩn & Middleware Pipeline', durationMin: 30, free: false, order: 1 },
-            { id: 'c1-s2-l2', title: 'Xác thực JWT ngắn hạn & Refresh Token Rotation với Cookie httpOnly', durationMin: 45, free: false, order: 2 },
-            { id: 'c1-s2-l3', title: 'Tích hợp Prisma ORM, Migration & Transaction PostgreSQL', durationMin: 40, free: false, order: 3 },
-          ],
-        },
-      ],
-    },
-    {
-      id: 'c2',
-      slug: 'cau-truc-du-lieu-giai-thuat-cpp',
-      title: 'Cấu trúc Dữ liệu & Giải thuật Ứng dụng (C++ / Python)',
-      description: 'Luyện tư duy thuật toán từ cơ bản đến nâng cao: mảng động, danh sách liên kết, cây nhị phân, heap, đồ thị BFS/DFS, quy hoạch động và các kỹ thuật tối ưu phỏng vấn Tech.',
-      instructor: 'TS. Trần Minh Tuấn',
-      instructorRole: 'Trưởng bộ môn Khoa học Máy tính · HUST',
-      category: 'Giải thuật & Nền tảng',
-      price: 390000,
-      originalPrice: 950000,
-      rating: 4.95,
-      ratingCount: 2150,
-      students: 6540,
-      hours: 56,
-      lessonsCount: 6,
-      labs: 80,
-      level: 'Cơ bản',
-      tags: ['C++', 'Python', 'CTDL', 'Giải thuật', 'LeetCode'],
-      certificate: true,
-      sections: [
-        {
-          id: 'c2-s1',
-          title: 'Chương 1: Phân tích độ phức tạp & Cấu trúc tuyến tính',
-          order: 1,
-          lessons: [
-            { id: 'c2-s1-l1', title: 'Độ phức tạp thời gian/không gian Big-O & Kỹ thuật Two Pointers', durationMin: 30, free: true, order: 1 },
-            { id: 'c2-s1-l2', title: 'Ngăn xếp (Stack) & Hàng đợi (Queue) trong bài toán thực tế', durationMin: 35, free: true, order: 2 },
-            { id: 'c2-s1-l3', title: 'Bảng băm (Hash Table) & Xử lý xung đột', durationMin: 25, free: true, order: 3 },
-          ],
-        },
-        {
-          id: 'c2-s2',
-          title: 'Chương 2: Cấu trúc phi tuyến tính & Đồ thị',
-          order: 2,
-          lessons: [
-            { id: 'c2-s2-l1', title: 'Cây nhị phân tìm kiếm (BST) & Cây AVL cân bằng', durationMin: 40, free: false, order: 1 },
-            { id: 'c2-s2-l2', title: 'Duyệt đồ thị BFS, DFS & Tìm đường đi ngắn nhất Dijkstra', durationMin: 50, free: false, order: 2 },
-            { id: 'c2-s2-l3', title: 'Quy hoạch động (Dynamic Programming) kinh điển', durationMin: 55, free: false, order: 3 },
-          ],
-        },
-      ],
-    },
-  ];
-
-  for (const c of seedCoursesData) {
-    const course = await prisma.course.upsert({
-      where: { id: c.id },
-      update: {
-        title: c.title,
-        description: c.description,
-        instructor: c.instructor,
-        instructorRole: c.instructorRole,
-        category: c.category,
-        price: c.price,
-        originalPrice: c.originalPrice,
-        rating: c.rating,
-        ratingCount: c.ratingCount,
-        students: c.students,
-        hours: c.hours,
-        lessonsCount: c.lessonsCount,
-        labs: c.labs,
-        level: c.level,
-        tags: c.tags,
-        certificate: c.certificate,
-      },
-      create: {
-        id: c.id,
-        slug: c.slug,
-        title: c.title,
-        description: c.description,
-        instructor: c.instructor,
-        instructorRole: c.instructorRole,
-        category: c.category,
-        price: c.price,
-        originalPrice: c.originalPrice,
-        rating: c.rating,
-        ratingCount: c.ratingCount,
-        students: c.students,
-        hours: c.hours,
-        lessonsCount: c.lessonsCount,
-        labs: c.labs,
-        level: c.level,
-        tags: c.tags,
-        certificate: c.certificate,
-      },
-    });
-
-    for (const s of c.sections) {
-      await prisma.section.upsert({
-        where: { id: s.id },
-        update: { title: s.title, order: s.order },
-        create: {
-          id: s.id,
-          courseId: course.id,
-          title: s.title,
-          order: s.order,
-        },
-      });
-
-      for (const l of s.lessons) {
-        await prisma.lesson.upsert({
-          where: { id: l.id },
-          update: { title: l.title, durationMin: l.durationMin, free: l.free, order: l.order },
-          create: {
-            id: l.id,
-            sectionId: s.id,
-            title: l.title,
-            durationMin: l.durationMin,
-            free: l.free,
-            order: l.order,
-          },
-        });
-      }
-    }
-  }
-  console.log(`✓ Seeded ${seedCoursesData.length} courses with sections & lessons`);
+  await seedAllCourses(prisma);
 
   // Seed SkillProfiles cho học viên
   const studentLinh = await prisma.user.findUnique({ where: { email: 'linh.tt@edu.vn' } });
@@ -1671,13 +1514,25 @@ int main() {
       });
     }
 
-    // Seed Enrollment cho linh.tt@edu.vn
-    await prisma.enrollment.upsert({
-      where: { userId_courseId: { userId: studentLinh.id, courseId: 'c1' } },
-      update: { progress: 30, completedLessons: 2, totalLessons: 6 },
-      create: { userId: studentLinh.id, courseId: 'c1', progress: 30, completedLessons: 2, totalLessons: 6 },
-    });
-    console.log(`✓ Seeded SkillProfiles & Enrollment for ${studentLinh.email}`);
+    // Seed Enrollments cho linh.tt@edu.vn (khớp SEED_ENROLLMENTS trên FE)
+    const demoEnrollments = [
+      { courseId: 'c1', progress: 67, completedLessons: 8, totalLessons: 12, certificateIssued: false },
+      { courseId: 'c7', progress: 100, completedLessons: 8, totalLessons: 8, certificateIssued: true },
+      { courseId: 'c2', progress: 20, completedLessons: 2, totalLessons: 10, certificateIssued: false },
+    ];
+    for (const en of demoEnrollments) {
+      await prisma.enrollment.upsert({
+        where: { userId_courseId: { userId: studentLinh.id, courseId: en.courseId } },
+        update: {
+          progress: en.progress,
+          completedLessons: en.completedLessons,
+          totalLessons: en.totalLessons,
+          certificateIssued: en.certificateIssued,
+        },
+        create: { userId: studentLinh.id, ...en },
+      });
+    }
+    console.log(`✓ Seeded SkillProfiles & Enrollments for ${studentLinh.email}`);
   }
 
   // ==========================================

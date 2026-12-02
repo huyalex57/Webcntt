@@ -14,6 +14,16 @@ export class LearningPathController {
     }
   }
 
+  static async listPaths(req: Request, res: Response) {
+    try {
+      const userId = req.user!.userId;
+      const result = await LearningPathService.listUserPaths(userId);
+      return sendSuccess(res, result);
+    } catch (err: any) {
+      return sendError(res, err.message, err.status || 500, err.code);
+    }
+  }
+
   static async getPath(req: Request, res: Response) {
     try {
       const userId = req.user!.userId;

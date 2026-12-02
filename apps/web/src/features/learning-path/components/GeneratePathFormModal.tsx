@@ -51,7 +51,7 @@ export function GeneratePathFormModal({
         <div className="rounded-lg bg-blue-50 p-3.5 border border-blue-200">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold uppercase tracking-wider text-blue-700">
-              Mô hình AI: Gemini 4 Hydrogen Medium
+              Mô hình AI: Google Gemini
             </span>
             <Badge color="navy">Gói PREMIUM</Badge>
           </div>
@@ -70,12 +70,20 @@ export function GeneratePathFormModal({
               Tính năng Lộ trình học tập thích ứng AI dành riêng cho học viên gói <strong>PREMIUM</strong>.
             </p>
             <p className="text-xs text-slate-600">
-              Nâng cấp gói để được AI Gemini thiết kế lộ trình riêng, phân tích lỗ hổng kiến thức khi chưa đạt mục tiêu
-              và cung cấp bài học bổ trợ phát sinh.
+              {user
+                ? 'Nâng cấp gói để được AI Gemini thiết kế lộ trình riêng, phân tích lỗ hổng kiến thức khi chưa đạt mục tiêu và cung cấp bài học bổ trợ phát sinh.'
+                : 'Đăng nhập tài khoản Premium (hoặc chọn Role test: STUDENT · Premium ở header) để AI Gemini thiết kế lộ trình học tập cá nhân hoá.'}
             </p>
-            <Link to="/pricing">
-              <Button className="mt-2 w-full sm:w-auto">Nâng cấp gói PREMIUM ngay</Button>
-            </Link>
+            <div className="flex flex-wrap justify-center gap-2 pt-1">
+              {!user && (
+                <Link to="/login">
+                  <Button variant="outline" className="w-full sm:w-auto">Đăng nhập ngay</Button>
+                </Link>
+              )}
+              <Link to="/pricing">
+                <Button className="w-full sm:w-auto">Nâng cấp gói PREMIUM ngay</Button>
+              </Link>
+            </div>
           </div>
         ) : (
           <form onSubmit={handleSubmit(onValidSubmit)} className="space-y-4">

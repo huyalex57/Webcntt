@@ -1,10 +1,13 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
 import { app } from '../index.js';
+import { env } from '../config/env.js';
 import { prisma } from '../config/prisma.js';
 import { redis } from '../config/redis.js';
 
 describe('AI Learning Path Integration Tests (Workflow §5.4)', () => {
+  const originalApiKey = env.GEMINI_API_KEY;
+  const originalModel = env.GEMINI_MODEL;
   let studentFreeToken: string;
   let studentPremiumToken: string;
   let createdLearningPathId: string;
@@ -13,6 +16,9 @@ describe('AI Learning Path Integration Tests (Workflow §5.4)', () => {
   let remediationId: string;
 
   beforeAll(async () => {
+    env.GEMINI_API_KEY = '';
+    env.GEMINI_MODEL = 'gemini-4-hydrogen-medium';
+
     // Đăng nhập Student Free
     const freeRes = await request(app)
       .post('/api/v1/auth/login')
@@ -29,6 +35,8 @@ describe('AI Learning Path Integration Tests (Workflow §5.4)', () => {
   });
 
   afterAll(async () => {
+    env.GEMINI_API_KEY = originalApiKey;
+    env.GEMINI_MODEL = originalModel;
     await prisma.$disconnect();
     redis.disconnect();
   });
@@ -109,6 +117,32 @@ describe('AI Learning Path Integration Tests (Workflow §5.4)', () => {
       expect(res.status).toBe(200);
       expect(res.body.data.id).toBe(createdLearningPathId);
       expect(res.body.data.milestones.length).toBeGreaterThanOrEqual(2);
+    });
+
+    it('Student PREMIUM tạo lộ trình cho khoá c7 (PostgreSQL) thành công (201 Created)', async () => {
+      const res = await request(app)
+        .post('/api/v1/courses/c7/generate-path')
+        .set('Authorization', `Bearer ${studentPremiumToken}`)
+        .send({
+          targetGoal: 'Thành thạo chuẩn hoá dữ liệu 1NF-BCNF, Window Functions và B-Tree Index PostgreSQL',
+          currentLevel: 'TRUNG_BINH',
+          hoursPerWeek: 6,
+        });
+
+      expect(res.status).toBe(201);
+      expect(res.body.data.courseId).toBe('c7');
+      expect(res.body.data.milestones.length).toBeGreaterThanOrEqual(2);
+    });
+
+    it('GET /api/v1/learning-paths trả về danh sách lộ trình các khoá học của user', async () => {
+      const res = await request(app)
+        .get('/api/v1/learning-paths')
+        .set('Authorization', `Bearer ${studentPremiumToken}`);
+
+      expect(res.status).toBe(200);
+      expect(Array.isArray(res.body.data)).toBe(true);
+      expect(res.body.data.some((p: any) => p.courseId === 'c1')).toBe(true);
+      expect(res.body.data.some((p: any) => p.courseId === 'c7')).toBe(true);
     });
   });
 

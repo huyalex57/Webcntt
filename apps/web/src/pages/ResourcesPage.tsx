@@ -10,6 +10,7 @@ import {
   ResourceFilterBar,
 } from '../features/resources/components';
 import { Button, EmptyState, PageHeader, Pagination, SkeletonCard, Tabs } from '../components/ui';
+import { FEATURE_FLAGS } from '../lib/features';
 import { useAuth } from '../features/auth/AuthContext';
 
 const PAGE_SIZE = 6;
@@ -77,7 +78,11 @@ export default function ResourcesPage() {
     <div className="space-y-4">
       <PageHeader
         title="Kho tài liệu môn học CNTT"
-        subtitle="Thư viện giáo trình chính quy, slide bài giảng, đề thi mẫu, bài tập lớn và cheat-sheet — tìm kiếm toàn văn (FTS) & kiểm duyệt bởi giảng viên."
+        subtitle={
+          FEATURE_FLAGS.lecturerFlow
+            ? 'Thư viện giáo trình chính quy, slide bài giảng, đề thi mẫu, bài tập lớn và cheat-sheet — tìm kiếm toàn văn (FTS) & kiểm duyệt bởi giảng viên.'
+            : 'Thư viện giáo trình chính quy, slide bài giảng, đề thi mẫu, bài tập lớn và cheat-sheet — tìm kiếm toàn văn (FTS) & kiểm duyệt học thuật.'
+        }
         actions={
           user ? (
             <Button onClick={() => setContributeOpen(true)}>

@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import type { LearningPath, Milestone } from '@devstudy/shared';
+import { useMemo, useState } from 'react';
+import type { LearningPath, Lesson, Milestone, Section } from '@devstudy/shared';
 import { Card, Button, Badge } from '../../../components/ui';
 import { MilestoneQuizModal } from './MilestoneQuizModal';
 import { MilestoneRemediationCard } from './MilestoneRemediationCard';
@@ -9,16 +9,28 @@ import { useToast } from '../../../lib/toast';
 interface LearningPathTimelineProps {
   path: LearningPath;
   courseId: string;
+  sections?: Section[];
   onReviewLesson?: (lesson: { lessonId: string; title: string }) => void;
 }
 
 export function LearningPathTimeline({
   path,
   courseId,
+  sections,
   onReviewLesson,
 }: LearningPathTimelineProps) {
   const toast = useToast();
   const [selectedMilestoneForQuiz, setSelectedMilestoneForQuiz] = useState<Milestone | null>(null);
+
+  const lessonMap = useMemo(() => {
+    const map = new Map<string, Lesson>();
+    for (const sec of sections ?? []) {
+      for (const lesson of sec.lessons) {
+        map.set(lesson.id, lesson);
+      }
+    }
+    return map;
+  }, [sections]);
 
   const evaluateMutation = useEvaluateMilestone(courseId);
   const completeRemediationMutation = useCompleteRemediation(courseId);
@@ -158,6 +170,25 @@ export function LearningPathTimeline({
                   <span>📚 {m.lessonIds.length} bài học gắn kèm</span>
                   <span>🎯 Ngưỡng qua chặng: {m.passingScore}% điểm quiz</span>
                 </div>
+
+                {m.lessonIds.length > 0 && lessonMap.size > 0 && (
+                  <div className="mt-2.5 flex flex-wrap gap-1.5">
+                    {m.lessonIds.map((lid) => {
+                      const lesson = lessonMap.get(lid);
+                      if (!lesson) return null;
+                      return (
+                        <button
+                          key={lid}
+                          type="button"
+                          onClick={() => onReviewLesson?.({ lessonId: lid, title: lesson.title })}
+                          className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] text-slate-700 hover:border-primary hover:bg-blue-50 hover:text-primary transition-colors text-left"
+                        >
+                          {lesson.title}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
 
                 {/* Action buttons */}
                 <div className="mt-4 flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">

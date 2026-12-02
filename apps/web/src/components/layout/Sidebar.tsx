@@ -1,5 +1,6 @@
 import { Link, NavLink } from 'react-router-dom';
 import { useAuth } from '../../features/auth/AuthContext';
+import { FEATURE_FLAGS } from '../../lib/features';
 
 export const SIDEBAR = [
   { to: '/dashboard', label: 'Tổng quan' },
@@ -8,7 +9,7 @@ export const SIDEBAR = [
   { to: '/my-courses', label: 'Khoá học của tôi' },
   { to: '/practice', label: 'AI ôn tập & Lộ trình' },
   { to: '/playground', label: 'Code Playground' },
-  { to: '/exams', label: 'Thi lập trình' },
+  ...(FEATURE_FLAGS.examsFlow ? [{ to: '/exams', label: 'Thi lập trình' }] : []),
   { to: '/admin', label: 'Quản trị & Kiểm duyệt' },
 ];
 

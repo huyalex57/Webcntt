@@ -1,12 +1,29 @@
 import type {
   Level,
   PracticeAttemptSummary,
+  PracticeQuestionItem,
   QuestionDifficulty,
   QuestionType,
   SkillProfile,
   SubmitPracticeAttemptResponse,
   Topic,
 } from '@devstudy/shared';
+
+export interface GenerateGeminiPracticeSetRequest {
+  goal: string;
+  topics?: Topic[];
+  level?: Level;
+  count?: number;
+}
+
+export interface GenerateGeminiPracticeSetResponse {
+  setId: string;
+  goal: string;
+  source: 'llm' | 'rule_based';
+  modelName: string;
+  rationale: string;
+  questions: PracticeQuestionItem[];
+}
 
 export interface PlayablePracticeQuestion {
   id: string;

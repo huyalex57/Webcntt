@@ -19,6 +19,8 @@ import type {
   AiReviewStatusDto,
   AiReviewSummaryDto,
   AiReviewSummaryRequest,
+  GenerateGeminiPracticeSetRequest,
+  GenerateGeminiPracticeSetResponse,
 } from './types';
 
 function generateIdempotencyUuid(): string {
@@ -66,6 +68,15 @@ export async function fetchPracticeSkillProfiles(): Promise<SkillProfile[]> {
 
 export async function fetchPracticeAttempts(limit: number = 10): Promise<PracticeAttemptSummary[]> {
   return apiClient<PracticeAttemptSummary[]>(`/practice/attempts?limit=${limit}`);
+}
+
+export async function generateGeminiPracticeSet(
+  payload: GenerateGeminiPracticeSetRequest
+): Promise<GenerateGeminiPracticeSetResponse> {
+  return apiClient<GenerateGeminiPracticeSetResponse>('/practice/gemini-set', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
 }
 
 // ==========================================

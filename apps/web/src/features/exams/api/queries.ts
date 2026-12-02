@@ -2,10 +2,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createExam, getExam, listExams } from '../../../lib/api';
 import type { CodeLanguage, CreateExamInput, Problem } from '@devstudy/shared';
 
-export const useExams = () =>
+export const useExams = (enabled = true) =>
   useQuery({
     queryKey: ['exams'],
     queryFn: listExams,
+    enabled,
   });
 
 export const useExam = (id: string) =>

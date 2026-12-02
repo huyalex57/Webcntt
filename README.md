@@ -106,14 +106,11 @@ npm run prisma:seed --workspace=@devstudy/api
 ```
 
 ### 5. Khởi chạy Ứng dụng ở môi trường Phát triển (Development)
-Chạy đồng thời Backend API và Frontend Web:
+Chạy một lệnh duy nhất tại thư mục `Webcntt/` để tự động kiểm tra/khởi động Docker containers (`postgres`, `redis`, `s3`, `judge0-*`), build gói dùng chung nếu cần và chạy đồng thời cả Backend API lẫn Frontend Web:
 ```bash
-# Terminal 1: Chạy Backend API (Port 4000)
-npm run dev:api
-
-# Terminal 2: Chạy Frontend Web (Port 5173)
 npm run dev
 ```
+*(Hoặc chạy tách riêng từng phần nếu cần: `npm run dev:api` cho Backend và `npm run dev:web` cho Frontend).*
 - Frontend: [http://localhost:5173](http://localhost:5173)
 - Backend API: [http://localhost:4000/api/v1](http://localhost:4000/api/v1)
 - Health check: [http://localhost:4000/health](http://localhost:4000/health)

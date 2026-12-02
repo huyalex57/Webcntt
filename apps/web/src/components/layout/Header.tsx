@@ -2,13 +2,14 @@ import { useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../features/auth/AuthContext';
 import { RoleSwitcher } from '../../features/auth/components/RoleSwitcher';
+import { FEATURE_FLAGS } from '../../lib/features';
 
 export const NAV = [
   { to: '/resources', label: 'Kho tài liệu' },
   { to: '/courses', label: 'Khoá học' },
   { to: '/practice', label: 'Luyện AI' },
   { to: '/playground', label: 'Playground' },
-  { to: '/exams', label: 'Thi lập trình' },
+  ...(FEATURE_FLAGS.examsFlow ? [{ to: '/exams', label: 'Thi lập trình' }] : []),
   { to: '/pricing', label: 'Premium' },
 ];
 

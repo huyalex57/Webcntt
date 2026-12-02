@@ -4,6 +4,7 @@ import { useCourses, useEnrollments } from '../features/courses/api';
 import { useExams } from '../features/exams/api';
 import { Badge, Button, Card, PageHeader, QuotaBar } from '../components/ui';
 import { getDailyCount } from '../lib/utils';
+import { FEATURE_FLAGS } from '../lib/features';
 import { aiQuotaLimit } from '../lib/gating';
 
 export default function DashboardPage() {
@@ -11,16 +12,26 @@ export default function DashboardPage() {
   const session = user ? { role: user.role, plan: user.plan } : null;
   const enrollments = useEnrollments();
   const { data: courses } = useCourses();
-  const { data: exams } = useExams();
+  const { data: exams } = useExams(FEATURE_FLAGS.examsFlow);
   const aiUsed = getDailyCount('ai-used');
   const myCourses = (courses ?? []).filter((c) => enrollments.some((e) => e.courseId === c.id));
   return (
     <div>
-      <PageHeader title={`Chào ${user?.displayName ?? 'bạn'}, hôm nay bạn muốn Học, Luyện tập hay Chuẩn bị bài thi?`} subtitle={`Học kỳ II · Khoá 2022–2026 · Đồng bộ hệ thống Khoa CNTT · Mục tiêu tuần: hoàn thành 4/5 bài tập CTDL (đã xong 80%)`} actions={<Link to="/playground"><Button>Mở Sandbox</Button></Link>} />
-      <div className="grid gap-4 md:grid-cols-4">
+      <PageHeader
+        title={`Chào ${user?.displayName ?? 'bạn'}, ${
+          FEATURE_FLAGS.examsFlow
+            ? 'hôm nay bạn muốn Học, Luyện tập hay Chuẩn bị bài thi?'
+            : 'hôm nay bạn muốn Học hay Luyện tập?'
+        }`}
+        subtitle={`Học kỳ II · Khoá 2022–2026 · Đồng bộ hệ thống Khoa CNTT · Mục tiêu tuần: hoàn thành 4/5 bài tập CTDL (đã xong 80%)`}
+        actions={<Link to="/playground"><Button>Mở Sandbox</Button></Link>}
+      />
+      <div className={`grid gap-4 ${FEATURE_FLAGS.examsFlow ? 'md:grid-cols-4' : 'md:grid-cols-3'}`}>
         <Card className="p-4"><p className="text-sm text-slate-500">AI Spaced Repetition</p><p className="mt-1 text-2xl font-bold">142 <span className="text-sm font-normal text-slate-500">câu đã giải</span></p><p className="text-sm">Độ chính xác 86% · Cần ôn: Con trỏ C++, SQL lồng</p></Card>
         <Card className="p-4"><p className="text-sm text-slate-500">Sandbox &amp; Playground</p><p className="mt-1 text-2xl font-bold">28 <span className="text-sm font-normal text-slate-500">snippets</span></p><p className="text-sm">C++ (14) · Python (9) · Java (5)</p></Card>
-        <Card className="p-4"><p className="text-sm text-slate-500">Kỳ thi &amp; Kiểm tra</p><p className="mt-1 text-2xl font-bold">{(exams ?? []).length} <span className="text-sm font-normal text-slate-500">kỳ thi</span></p><p className="text-sm">Giữa kỳ CTDL · T6 tới</p></Card>
+        {FEATURE_FLAGS.examsFlow && (
+          <Card className="p-4"><p className="text-sm text-slate-500">Kỳ thi &amp; Kiểm tra</p><p className="mt-1 text-2xl font-bold">{(exams ?? []).length} <span className="text-sm font-normal text-slate-500">kỳ thi</span></p><p className="text-sm">Giữa kỳ CTDL · T6 tới</p></Card>
+        )}
         <Card className="p-4"><p className="text-sm text-slate-500">Lộ trình Backend Track</p><p className="mt-1 text-2xl font-bold">45%</p><p className="text-sm">18/42 node · Kế tiếp: AVL &amp; Red-Black Tree</p></Card>
       </div>
       <div className="mt-4 grid gap-4 lg:grid-cols-2">

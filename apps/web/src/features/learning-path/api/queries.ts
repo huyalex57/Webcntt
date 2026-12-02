@@ -7,6 +7,15 @@ import type {
   EvaluateMilestoneResponse,
 } from '@devstudy/shared';
 
+export function useMyLearningPaths(enabled: boolean, userId?: string | null) {
+  return useQuery({
+    queryKey: ['learning-paths', userId ?? 'anon'],
+    queryFn: () => apiClient<LearningPath[]>('/learning-paths'),
+    enabled: enabled && Boolean(userId),
+    retry: false,
+  });
+}
+
 export function useCourseLearningPath(courseId: string, userId?: string | null) {
   return useQuery({
     queryKey: ['learning-path', courseId, userId ?? 'anon'],
@@ -26,6 +35,7 @@ export function useGenerateLearningPath(courseId: string) {
     onSuccess: (newPath) => {
       qc.setQueryData(['learning-path', courseId, newPath.userId ?? 'anon'], newPath);
       qc.invalidateQueries({ queryKey: ['learning-path', courseId] });
+      qc.invalidateQueries({ queryKey: ['learning-paths'] });
     },
   });
 }

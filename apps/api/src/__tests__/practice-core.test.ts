@@ -2,11 +2,13 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
 import { QuestionStatus, ResourceTopic } from '@prisma/client';
 import { app } from '../index.js';
+import { env } from '../config/env.js';
 import { prisma } from '../config/prisma.js';
 import { redis } from '../config/redis.js';
 import { coreEventBus, type CoreEventMap } from '../events/bus.js';
 
 describe('Phase 0 — Core Question Bank, Practice Attempts & EventBus', () => {
+  const originalGeminiKey = env.GEMINI_API_KEY;
   const ts = Date.now();
   const student1Email = `practice_p0_s1_${ts}@edu.vn`;
   const student2Email = `practice_p0_s2_${ts}@edu.vn`;
@@ -45,9 +47,13 @@ describe('Phase 0 — Core Question Bank, Practice Attempts & EventBus', () => {
   });
 
   afterAll(async () => {
+    env.GEMINI_API_KEY = originalGeminiKey;
     coreEventBus.removeAllListeners('attempt.completed');
+    const testUserIds = [student1Id, student2Id].filter(Boolean);
+    await prisma.practiceAnswer.deleteMany({ where: { userId: { in: testUserIds } } });
+    await prisma.question.deleteMany({ where: { authorId: { in: testUserIds } } });
     await prisma.user.deleteMany({
-      where: { id: { in: [student1Id, student2Id].filter(Boolean) } },
+      where: { id: { in: testUserIds } },
     });
     await prisma.$disconnect();
     redis.disconnect();
@@ -281,6 +287,58 @@ describe('Phase 0 — Core Question Bank, Practice Attempts & EventBus', () => {
         .set('Authorization', `Bearer ${student2Token}`);
       expect(otherDetail.status).toBe(404);
       expect(otherDetail.body.error.code).toBe('ATTEMPT_NOT_FOUND');
+    });
+  });
+
+  describe('Bộ câu hỏi mới 10 câu (POST /api/v1/practice/gemini-set)', () => {
+    it('Sinh 10 câu hỏi mới, không làm thay đổi số câu APPROVED, chấm điểm server-side và chống IDOR', async () => {
+      env.GEMINI_API_KEY = '';
+      const beforeApproved = await prisma.question.count({ where: { status: QuestionStatus.APPROVED } });
+
+      const genRes = await request(app)
+        .post('/api/v1/practice/gemini-set')
+        .set('Authorization', `Bearer ${student1Token}`)
+        .send({
+          goal: 'Ôn tập CSDL PostgreSQL & Hệ điều hành',
+          topics: ['CSDL', 'HDH'],
+          level: 'TRUNG_BINH',
+          count: 10,
+        });
+
+      expect(genRes.status).toBe(201);
+      const data = genRes.body.data;
+      expect(data.questions).toHaveLength(10);
+      expect(data.questions[0].correctIndex).toBeUndefined();
+      expect(data.questions[0].explanation).toBeUndefined();
+
+      const afterApproved = await prisma.question.count({ where: { status: QuestionStatus.APPROVED } });
+      expect(afterApproved).toBe(beforeApproved);
+
+      // student2 không được nộp bài dùng câu hỏi gemini-generated của student1
+      const idorRes = await request(app)
+        .post('/api/v1/practice/attempts')
+        .set('Authorization', `Bearer ${student2Token}`)
+        .send({
+          answers: [{ questionId: data.questions[0].id, selectedIndex: 0, timeSpentMs: 1000 }],
+        });
+      expect(idorRes.status).toBe(400);
+      expect(idorRes.body.error.code).toBe('INVALID_QUESTION_IDS');
+
+      // student1 nộp bài hợp lệ với 10 câu mới sinh
+      const submitRes = await request(app)
+        .post('/api/v1/practice/attempts')
+        .set('Authorization', `Bearer ${student1Token}`)
+        .send({
+          practiceSetId: data.setId,
+          answers: data.questions.map((q: any) => ({
+            questionId: q.id,
+            selectedIndex: 0,
+            timeSpentMs: 2000,
+          })),
+        });
+      expect(submitRes.status).toBe(201);
+      expect(submitRes.body.data.attempt.totalQuestions).toBe(10);
+      expect(submitRes.body.data.answers).toHaveLength(10);
     });
   });
 });

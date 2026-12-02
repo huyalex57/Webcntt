@@ -1,22 +1,29 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useAuth } from '../features/auth/AuthContext';
 import { useCourses } from '../features/courses/api';
-import { CourseCard } from '../features/courses/components';
+import {
+  COURSE_CATEGORIES,
+  CourseCard,
+  CreateCourseModal,
+} from '../features/courses/components';
+import { FEATURE_FLAGS } from '../lib/features';
+import { canCreateCourse, isAdmin } from '../lib/gating';
 import { Badge, Button, Card, EmptyState, Input, PageHeader, Select } from '../components/ui';
 
-const CATS = [
-  'Tất cả',
-  'Backend & Microservices',
-  'Frontend & Fullstack',
-  'Data Science & AI',
-  'DevOps & Cloud',
-  'Thuật toán & ICPC',
-];
+const CATS = ['Tất cả', ...COURSE_CATEGORIES];
 
 export default function CoursesPage() {
+  const { user } = useAuth();
+  const session = user ? { role: user.role, plan: user.plan } : null;
+  const canAdminCreateCourse = FEATURE_FLAGS.lecturerFlow
+    ? canCreateCourse(session)
+    : isAdmin(session);
+
   const [q, setQ] = useState('');
   const [cat, setCat] = useState('Tất cả');
   const [sort, setSort] = useState('rating');
+  const [createOpen, setCreateOpen] = useState(false);
   const { data, isLoading } = useCourses(q);
 
   let list = (data ?? []).filter((c) => cat === 'Tất cả' || c.category === cat);
@@ -28,7 +35,17 @@ export default function CoursesPage() {
     <div>
       <PageHeader
         title="Khoá học & chuyên đề CNTT chuyên sâu"
-        subtitle="Các khoá học thực chiến từ giảng viên Đại học & kỹ sư doanh nghiệp, tích hợp bài tập tương tác trên Code Sandbox và kiểm tra AI cá nhân hoá."
+        subtitle="Các khoá học thực chiến từ giảng viên Đại học & kỹ sư doanh nghiệp, tích hợp Code Sandbox và tạo lộ trình học tập thích ứng bằng Google Gemini AI."
+        actions={
+          canAdminCreateCourse ? (
+            <Button
+              onClick={() => setCreateOpen(true)}
+              data-testid="create-course-btn"
+            >
+              + Tạo khoá học mới
+            </Button>
+          ) : undefined
+        }
       />
       <Card className="mb-4 p-4">
         <div className="flex flex-wrap gap-2">
@@ -54,7 +71,7 @@ export default function CoursesPage() {
             <option value="price-asc">Giá: Thấp đến Cao</option>
           </Select>
           <p className="self-center text-sm text-slate-500">
-            {list.length} khoá học · 14 khoá mới mở đăng ký
+            {list.length} khoá học trực tuyến
           </p>
         </div>
       </Card>
@@ -81,6 +98,10 @@ export default function CoursesPage() {
             <CourseCard key={c.id} course={c} />
           ))}
         </div>
+      )}
+
+      {canAdminCreateCourse && (
+        <CreateCourseModal open={createOpen} onClose={() => setCreateOpen(false)} />
       )}
     </div>
   );

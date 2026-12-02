@@ -3,6 +3,8 @@ import {
   LEVEL_LABELS,
   QUESTION_TYPE_LABELS,
   TOPIC_LABELS,
+  type Course,
+  type GenerateLearningPathRequest,
   type Level,
   type QuestionType,
   type SkillProfile,
@@ -16,6 +18,7 @@ import {
   useAiReviewStatus,
   useCreateAndLoadAiExamSet,
   useGenerateAiReviewSummary,
+  useGenerateGeminiPracticeSet,
   useGeneratePracticeSet,
   useLoadAiExamSetDetail,
   useLoadPracticeQuestions,
@@ -35,6 +38,11 @@ import {
   QuestionPlayer,
   SkillProfileCard,
 } from '../features/ai-practice/components';
+import {
+  GeneratePathFormModal,
+  useGenerateLearningPath,
+  useMyLearningPaths,
+} from '../features/learning-path';
 import { useAuth } from '../features/auth/AuthContext';
 import { useToast } from '../lib/toast';
 import { aiQuotaLimit } from '../lib/gating';
@@ -109,6 +117,7 @@ export default function PracticePage() {
   // AI Review UI state
   const [aiSummary, setAiSummary] = useState<AiReviewSummaryDto | null>(null);
   const [quotaError, setQuotaError] = useState<ApiQuotaErrorShape | null>(null);
+  const [selectedCourseForPath, setSelectedCourseForPath] = useState<Course | null>(null);
 
   // Per-question time tracking & player scroll refs
   const questionEnteredAtRef = useRef<number>(Date.now());
@@ -124,6 +133,7 @@ export default function PracticePage() {
       setGradedResult(null);
       setAiSummary(null);
       setQuotaError(null);
+      setSelectedCourseForPath(null);
       setIdx(0);
       setAnswers({});
       timeSpentByQRef.current = {};
@@ -144,9 +154,12 @@ export default function PracticePage() {
   const aiQuotaQuery = useAiReviewQuota(aiReviewEnabled, user?.id);
   const aiRecsQuery = useAiReviewRecommendations(aiReviewEnabled, user?.id);
   const aiExamSetsQuery = useAiReviewExamSets(aiReviewEnabled, 6, user?.id);
+  const myLearningPathsQuery = useMyLearningPaths(aiReviewEnabled, user?.id);
   const createExamSetMut = useCreateAndLoadAiExamSet();
+  const generateGeminiSetMut = useGenerateGeminiPracticeSet();
   const loadExamSetDetailMut = useLoadAiExamSetDetail();
   const generateSummaryMut = useGenerateAiReviewSummary();
+  const generateCoursePathMut = useGenerateLearningPath(selectedCourseForPath?.id ?? '');
 
   const displayedSkills: SkillProfile[] = useRealApi
     ? skillProfilesQuery.data ?? []
@@ -314,6 +327,72 @@ export default function PracticePage() {
         return;
       }
       toast.push(err?.message || 'Không thể tạo bộ đề ôn tập cá nhân hóa', 'error');
+    }
+  };
+
+  // Generate 10 brand-new questions using Google Gemini
+  const handleCreateGeminiSet = async (opts: {
+    goal: string;
+    topics?: Topic[];
+    level: Level;
+    count?: number;
+  }) => {
+    setQuotaError(null);
+    try {
+      const res = await generateGeminiSetMut.mutateAsync({
+        goal: opts.goal,
+        topics: opts.topics,
+        level: opts.level,
+        count: opts.count ?? 10,
+      });
+
+      if (!res.questions || res.questions.length === 0) {
+        toast.push('Gemini chưa tạo được câu hỏi hợp lệ, vui lòng thử lại.', 'error');
+        return;
+      }
+
+      startSession({
+        id: res.setId,
+        source: res.source,
+        title: `Bộ ${res.questions.length} câu Gemini: ${res.goal}`,
+        modelId: res.modelName,
+        rationale: res.rationale,
+        startedAt: new Date().toISOString(),
+        questions: res.questions.map((q) => ({
+          id: q.id,
+          topic: q.topic,
+          level: q.level,
+          type: q.type,
+          difficulty: q.difficulty,
+          prompt: q.prompt,
+          code: q.code,
+          options: q.options,
+          tags: q.tags,
+          estimatedTimeSec: q.estimatedTimeSec,
+          reason: 'LLM_PROPOSED',
+        })),
+      });
+
+      toast.push(
+        res.source === 'llm'
+          ? `Google Gemini (${res.modelName}) đã tạo ${res.questions.length} câu hỏi mới!`
+          : `Đã tạo ${res.questions.length} câu hỏi ôn tập (chế độ dự phòng).`
+      );
+    } catch (err: any) {
+      toast.push(err?.message || 'Không thể tạo bộ câu hỏi bằng Gemini', 'error');
+    }
+  };
+
+  const handleGenerateCoursePath = async (formData: GenerateLearningPathRequest) => {
+    if (!selectedCourseForPath) return;
+    try {
+      const created = await generateCoursePathMut.mutateAsync(formData);
+      toast.push(
+        `Google Gemini (${created.modelName}) đã tạo lộ trình cho khoá "${selectedCourseForPath.title}"!`,
+        'success'
+      );
+    } catch (err: any) {
+      toast.push(err?.message || 'Không thể tạo lộ trình khoá học', 'error');
     }
   };
 
@@ -551,12 +630,17 @@ export default function PracticePage() {
               isLoadingRecommendations={aiRecsQuery.isLoading}
               recentExamSets={aiExamSetsQuery.data}
               summary={aiSummary}
+              coursePaths={myLearningPathsQuery.data ?? []}
+              isLoadingCoursePaths={myLearningPathsQuery.isLoading}
               isCreatingExamSet={createExamSetMut.isPending}
+              isGeneratingGeminiSet={generateGeminiSetMut.isPending}
               isGeneratingSummary={generateSummaryMut.isPending}
               isLoadingExamSetDetail={loadExamSetDetailMut.isPending}
               onCreatePersonalizedSet={handleCreatePersonalizedSet}
+              onCreateGeminiSet={handleCreateGeminiSet}
               onGenerateSummary={handleGenerateSummary}
               onResumeExamSet={handleResumeExamSet}
+              onOpenGenerateCoursePath={(course) => setSelectedCourseForPath(course)}
             />
           ) : (
             <Card className="p-6">
@@ -570,6 +654,16 @@ export default function PracticePage() {
           )}
         </div>
       </div>
+
+      {selectedCourseForPath && (
+        <GeneratePathFormModal
+          open={Boolean(selectedCourseForPath)}
+          onClose={() => setSelectedCourseForPath(null)}
+          onSubmit={handleGenerateCoursePath}
+          isPending={generateCoursePathMut.isPending}
+          courseTitle={selectedCourseForPath.title}
+        />
+      )}
     </div>
   );
 }

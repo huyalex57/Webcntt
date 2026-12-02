@@ -6,6 +6,7 @@ describe('Gemini AI Service Unit & Integration Tests (gemini-4-hydrogen-medium)'
   const originalFetch = globalThis.fetch;
   const originalApiKey = env.GEMINI_API_KEY;
   const originalModel = env.GEMINI_MODEL;
+  const originalFallbackModels = env.GEMINI_FALLBACK_MODELS;
 
   const mockCourse = {
     id: 'c1',
@@ -47,12 +48,14 @@ describe('Gemini AI Service Unit & Integration Tests (gemini-4-hydrogen-medium)'
     globalThis.fetch = originalFetch;
     env.GEMINI_API_KEY = originalApiKey;
     env.GEMINI_MODEL = originalModel;
+    env.GEMINI_FALLBACK_MODELS = originalFallbackModels;
   });
 
   afterEach(() => {
     globalThis.fetch = originalFetch;
     env.GEMINI_API_KEY = originalApiKey;
     env.GEMINI_MODEL = originalModel;
+    env.GEMINI_FALLBACK_MODELS = originalFallbackModels;
   });
 
   describe('1. JSON Sanitization & Markdown Stripping (cleanJson)', () => {
@@ -83,6 +86,7 @@ describe('Gemini AI Service Unit & Integration Tests (gemini-4-hydrogen-medium)'
   describe('2. Deterministic Fallback Generator (Khi offline hoặc không có API Key)', () => {
     it('Tự động tạo lộ trình đầy đủ chặng và câu hỏi trắc nghiệm khi không có GEMINI_API_KEY', async () => {
       env.GEMINI_API_KEY = '';
+      env.GEMINI_MODEL = 'gemini-4-hydrogen-medium';
 
       const result = await GeminiPathService.generatePersonalizedPath(
         mockCourse,
@@ -146,6 +150,7 @@ describe('Gemini AI Service Unit & Integration Tests (gemini-4-hydrogen-medium)'
   describe('3. Tích hợp Gemini 4 Hydrogen Medium API (Live / Mocked API Call)', () => {
     it('Xử lý thành công phản hồi từ Gemini API với cấu trúc JSON chuẩn', async () => {
       env.GEMINI_API_KEY = 'test-gemini-api-key-12345';
+      env.GEMINI_MODEL = 'gemini-4-hydrogen-medium';
 
       const mockGeminiApiResponse = {
         candidates: [
@@ -361,6 +366,82 @@ describe('Gemini AI Service Unit & Integration Tests (gemini-4-hydrogen-medium)'
       expect(result.remedialQuestions[0].id).toBe('rq-live-1');
       expect(result.promptTokens).toBe(310);
       expect(result.completionTokens).toBe(450);
+    });
+
+    it('Tự động chuyển sang model Gemini fallback khi model chính trả 503 và chuẩn hoá JSON trả về', async () => {
+      env.GEMINI_API_KEY = 'test-gemini-api-key-12345';
+      env.GEMINI_MODEL = 'gemini-4-hydrogen';
+      env.GEMINI_FALLBACK_MODELS = 'gemini-3.1-flash-lite';
+
+      globalThis.fetch = vi
+        .fn()
+        .mockResolvedValueOnce({
+          ok: false,
+          status: 503,
+          statusText: 'Service Unavailable',
+        } as any)
+        .mockResolvedValueOnce({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      text: JSON.stringify({
+                        aiSummary: 'Lộ trình từ Gemini fallback model',
+                        milestones: [
+                          {
+                            orderIndex: 1,
+                            title: 'Chặng 1: SQL & Index',
+                            description: 'Nắm vững B-Tree và Window Functions',
+                            estimatedHours: 3.6,
+                            passingScore: 72.4,
+                            lessonIds: ['unknown-id', 'l1'],
+                            quizQuestions: [
+                              {
+                                id: 'q1',
+                                prompt: 'B-Tree phù hợp cho truy vấn nào?',
+                                code: null,
+                                options: ['So sánh bằng & khoảng', 'Ảnh nhị phân'],
+                                correctIndex: 0,
+                                explanation: 'B-Tree hỗ trợ tìm kiếm theo thứ tự.',
+                              },
+                              {
+                                id: 'q1',
+                                prompt: 'Window function có làm gộp dòng như GROUP BY không?',
+                                options: ['Có', 'Không'],
+                                correctIndex: 1,
+                                explanation: 'Window function giữ nguyên từng dòng kết quả.',
+                              },
+                            ],
+                          },
+                        ],
+                      }),
+                    },
+                  ],
+                },
+              },
+            ],
+            usageMetadata: { promptTokenCount: 250, candidatesTokenCount: 400 },
+          }),
+        } as any);
+
+      const result = await GeminiPathService.generatePersonalizedPath(
+        mockCourse,
+        mockSkillProfiles,
+        mockInput
+      );
+
+      expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+      expect(result.modelName).toBe('gemini-3.1-flash-lite');
+      expect(result.aiSummary).toBe('Lộ trình từ Gemini fallback model');
+      expect(result.milestones[0].estimatedHours).toBe(4);
+      expect(result.milestones[0].passingScore).toBe(72);
+      expect(result.milestones[0].lessonIds).toEqual(['l1']);
+      expect(result.milestones[0].quizQuestions[0].code).toBeUndefined();
+      expect(result.milestones[0].quizQuestions[1].id).toBe('m1-q2');
     });
   });
 });

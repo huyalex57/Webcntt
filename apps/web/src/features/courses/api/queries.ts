@@ -1,23 +1,35 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { createOrder, getCourse, listCourses } from '../../../lib/api';
+import type { Course, CreateCourseBody, Enrollment } from '@devstudy/shared';
+import { createOrder } from '../../../lib/api';
 import { COURSES, SEED_ENROLLMENTS } from '../../../lib/seed';
 import { loadJSON, saveJSON } from '../../../lib/utils';
-import type { Enrollment } from '@devstudy/shared';
+import { createCourse, fetchCourse, fetchCourses } from './client';
 
 const DEFAULT_ENROLLMENTS: Enrollment[] = SEED_ENROLLMENTS;
 
 export const useCourses = (q = '') =>
   useQuery({
     queryKey: ['courses', q],
-    queryFn: () => listCourses(q),
+    queryFn: () => fetchCourses(q),
   });
 
 export const useCourse = (id: string) =>
   useQuery({
     queryKey: ['course', id],
-    queryFn: () => getCourse(id),
+    queryFn: () => fetchCourse(id),
     enabled: !!id,
   });
+
+export function useCreateCourse() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: CreateCourseBody) => createCourse(payload),
+    onSuccess: (created) => {
+      qc.setQueryData(['course', created.id], created);
+      qc.invalidateQueries({ queryKey: ['courses'] });
+    },
+  });
+}
 
 /**
  * Reactive hook for enrollments using TanStack Query
@@ -39,7 +51,10 @@ export function useBuyCourse() {
     onSuccess: (_res, courseId) => {
       const list = loadJSON<Enrollment[]>('enrollments', DEFAULT_ENROLLMENTS);
       if (!list.some((e) => e.courseId === courseId)) {
-        const targetCourse = COURSES.find((c) => c.id === courseId);
+        const cachedCourse = qc.getQueryData<Course>(['course', courseId]);
+        const cachedLists = qc.getQueriesData<Course[]>({ queryKey: ['courses'] });
+        const fromList = cachedLists.flatMap(([, items]) => items ?? []).find((c) => c.id === courseId);
+        const targetCourse = cachedCourse ?? fromList ?? COURSES.find((c) => c.id === courseId);
         const totalLessons =
           targetCourse?.sections.reduce((acc, s) => acc + s.lessons.length, 0) ||
           targetCourse?.lessonsCount ||

@@ -44,7 +44,7 @@ export function MilestoneRemediationCard({
       {/* AI Weakness Analysis */}
       <div className="rounded-md bg-white p-3.5 border border-amber-200 text-xs leading-relaxed text-slate-700 space-y-1">
         <span className="font-semibold text-amber-900 block">
-          💡 Phân tích từ AI Gemini 4 Hydrogen Medium:
+          💡 Phân tích từ Google Gemini AI:
         </span>
         <p>{remediation.weaknessAnalysis}</p>
       </div>

@@ -4,6 +4,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { RegisterSchema, type RegisterInput } from '@devstudy/shared';
 import { useAuth } from '../features/auth/AuthContext';
+import { FEATURE_FLAGS } from '../lib/features';
 import { useToast } from '../lib/toast';
 import { Button, Card, Field, Input, Select } from '../components/ui';
 
@@ -21,7 +22,10 @@ export default function RegisterPage() {
       <Card className="p-6">
         <p className="text-xs font-semibold uppercase tracking-wide text-secondary">Role mặc định: STUDENT (Gói Free học thuật)</p>
         <h1 className="mt-1 text-2xl font-bold">Đăng ký sinh viên</h1>
-        <p className="mt-1 text-sm text-slate-600">Miễn phí 100% trọn đời cho sinh viên các trường ĐH. Giảng viên/quản trị viên được nâng role bởi Admin.</p>
+        <p className="mt-1 text-sm text-slate-600">
+          Miễn phí 100% trọn đời cho sinh viên các trường ĐH.
+          {FEATURE_FLAGS.lecturerFlow ? ' Giảng viên/quản trị viên được nâng role bởi Admin.' : ''}
+        </p>
         <form onSubmit={handleSubmit(onSubmit)} className="mt-5 space-y-4">
           <Field label="Họ và tên sinh viên *">{/* eslint-disable-next-line react/jsx-props-no-spreading */}<Input placeholder="Nguyễn Đức Huy" {...register('displayName')} />{errors.displayName && <p className="mt-1 text-xs text-red-600">{errors.displayName.message}</p>}</Field>
           <Field label="Email sinh viên / học tập *">{/* eslint-disable-next-line react/jsx-props-no-spreading */}<Input type="email" placeholder="ban@edu.vn" {...register('email')} />{errors.email && <p className="mt-1 text-xs text-red-600">{errors.email.message}</p>}</Field>

@@ -24,6 +24,13 @@ const ListAttemptsQuerySchema = z.object({
   cursor: z.string().min(1).optional(),
 });
 
+const GenerateGeminiSetBodySchema = z.object({
+  goal: z.string().trim().min(3, 'Mục tiêu ôn tập tối thiểu 3 ký tự').max(300),
+  topics: z.array(TopicSchema).max(7).optional(),
+  level: LevelSchema.optional(),
+  count: z.coerce.number().int().min(5).max(15).default(10),
+});
+
 export class PracticeController {
   static async listQuestions(req: Request, res: Response) {
     const parsed = ListQuestionsQuerySchema.safeParse(req.query);
@@ -40,6 +47,27 @@ export class PracticeController {
     try {
       const questions = await PracticeService.listQuestions(parsed.data);
       return sendSuccess(res, questions, 200, { total: questions.length });
+    } catch (err: any) {
+      return sendError(res, err.message || 'Lỗi máy chủ', err.status || 500, err.code, err.details);
+    }
+  }
+
+  static async generateGeminiSet(req: Request, res: Response) {
+    const parsed = GenerateGeminiSetBodySchema.safeParse(req.body);
+    if (!parsed.success) {
+      return sendError(
+        res,
+        'Tham số tạo bộ đề Gemini không hợp lệ',
+        400,
+        'VALIDATION_ERROR',
+        parsed.error.format()
+      );
+    }
+
+    try {
+      const userId = req.user!.userId;
+      const result = await PracticeService.generateGeminiSet(userId, parsed.data);
+      return sendSuccess(res, result, 201);
     } catch (err: any) {
       return sendError(res, err.message || 'Lỗi máy chủ', err.status || 500, err.code, err.details);
     }

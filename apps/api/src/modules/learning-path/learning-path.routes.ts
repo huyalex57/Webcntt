@@ -20,6 +20,13 @@ learningPathRouter.post(
   LearningPathController.generatePath
 );
 
+// 1b. Lấy danh sách toàn bộ lộ trình các khoá học của sinh viên
+learningPathRouter.get(
+  '/learning-paths',
+  requireAuth,
+  LearningPathController.listPaths
+);
+
 // 2. Lấy lộ trình hiện tại của sinh viên
 learningPathRouter.get(
   '/courses/:id/learning-path',
