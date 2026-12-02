@@ -19,6 +19,9 @@
     "test:ai-review": "node -e \"if (require('fs').existsSync('packages/ai-review')) require('child_process').execSync('npm run test --workspace=@devstudy/ai-review', { stdio: 'inherit' })\"",
     "test": "npm run test --workspace=@devstudy/web && npm run test --workspace=@devstudy/api && npm run test:ai-review"
   },
+  "dependencies": {
+    "@monaco-editor/react": "^4.7.0"
+  },
   "devDependencies": {
     "@playwright/test": "^1.65.1",
     "oxlint": "^1.94.0"

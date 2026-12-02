@@ -54,8 +54,8 @@ const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
 
 interface AuthValue {
   user: User | null;
+  isAuthReady: boolean;
   demoKey: string;
-  isAuthReady?: boolean;
   getToken: () => string | null;
   login: (email: string, password: string) => Promise<User>;
   register: (name: string, email: string, studentId?: string, university?: string, password?: string) => Promise<User>;
@@ -104,7 +104,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setIsAuthReady(true);
       return;
     }
-
     const savedUser = loadJSON<User | null>('session-user', null);
     if (!savedUser) {
       setIsAuthReady(true);
@@ -120,6 +119,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           persist(null, 'guest');
           return;
         }
+        setAccessToken(res.accessToken);
         const match = DEMO_IDENTITIES.find((d) => d.user?.email === res.user.email);
         persist(res.user, match ? match.key : 'student-free');
       })
@@ -344,8 +344,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AuthValue>(
     () => ({
       user,
-      demoKey,
       isAuthReady,
+      demoKey,
       getToken,
       login,
       register,
@@ -359,8 +359,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }),
     [
       user,
-      demoKey,
       isAuthReady,
+      demoKey,
       getToken,
       login,
       register,
@@ -381,4 +381,12 @@ export function useAuth() {
   const ctx = useContext(AuthCtx);
   if (!ctx) throw new Error('useAuth phải dùng trong AuthProvider');
   return ctx;
+}
+
+export function useOptionalAuth() {
+  const ctx = useContext(AuthCtx);
+  return {
+    user: ctx?.user ?? null,
+    isAuthReady: ctx?.isAuthReady ?? true,
+  };
 }

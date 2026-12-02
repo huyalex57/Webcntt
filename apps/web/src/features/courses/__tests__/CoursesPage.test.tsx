@@ -12,6 +12,7 @@ let mockAuthUser: User | null = null;
 vi.mock('../../auth/AuthContext', () => ({
   useAuth: () => ({
     user: mockAuthUser,
+    isAuthReady: true,
     demoKey: mockAuthUser?.role === 'ADMIN' ? 'admin' : 'student-free',
     getToken: () => 'test-jwt',
     login: vi.fn(),
@@ -23,6 +24,10 @@ vi.mock('../../auth/AuthContext', () => ({
     changePassword: vi.fn(),
     forgotPassword: vi.fn(),
     resetPassword: vi.fn(),
+  }),
+  useOptionalAuth: () => ({
+    user: mockAuthUser,
+    isAuthReady: true,
   }),
 }));
 
@@ -100,7 +105,13 @@ describe('CoursesPage — Admin Online Course Creation', () => {
       emailVerified: true,
     };
 
-    globalThis.fetch = vi.fn(async () => jsonResponse({ data: [sampleCourse], error: null })) as any;
+    globalThis.fetch = vi.fn(async () =>
+      jsonResponse({
+        data: [sampleCourse],
+        meta: { total: 1, page: 1, limit: 6 },
+        error: null,
+      })
+    ) as any;
 
     renderCoursesPage();
 
@@ -122,8 +133,16 @@ describe('CoursesPage — Admin Online Course Creation', () => {
 
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
-      if (url.endsWith('/courses') && (!init?.method || init.method === 'GET')) {
-        return jsonResponse({ data: [...coursesStore], error: null });
+      if (
+        url.includes('/courses') &&
+        !url.includes('/lecturer/courses') &&
+        (!init?.method || init.method === 'GET')
+      ) {
+        return jsonResponse({
+          data: [...coursesStore],
+          meta: { total: coursesStore.length, page: 1, limit: 6 },
+          error: null,
+        });
       }
       if (url.endsWith('/courses') && init?.method === 'POST') {
         const body = JSON.parse(String(init.body || '{}'));

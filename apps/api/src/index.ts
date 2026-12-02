@@ -13,7 +13,18 @@ import {
   resourcesRouter,
 } from './modules/resources/resources.routes.js';
 import { codeRouter } from './modules/code/code.routes.js';
-import { coursesRouter } from './modules/courses/courses.routes.js';
+import {
+  adminCoursesRouter,
+  certificatesRouter,
+  coursesRouter,
+  enrollmentsRouter,
+  lecturerCoursesRouter,
+} from './modules/courses/courses.routes.js';
+import {
+  ordersRouter,
+  paymentsRouter,
+  subscriptionsRouter,
+} from './modules/payments/payments.routes.js';
 import { learningPathRouter } from './modules/learning-path/learning-path.routes.js';
 import { practiceRouter } from './modules/practice/practice.routes.js';
 import { requireAuth } from './middlewares/requireAuth.js';
@@ -32,7 +43,14 @@ app.use(
     credentials: true,
   })
 );
-app.use(express.json({ limit: '2mb' }));
+app.use(
+  express.json({
+    limit: '2mb',
+    verify: (req: any, _res, buf) => {
+      req.rawBody = buf.toString('utf8');
+    },
+  })
+);
 app.use(cookieParser(env.COOKIE_SECRET));
 app.use(pinoHttp({ logger, autoLogging: env.NODE_ENV !== 'test' }));
 
@@ -93,6 +111,13 @@ app.use('/api/v1/resources', resourcesRouter);
 app.use('/api/v1/admin/resources', adminResourcesRouter);
 app.use('/api/v1/code', codeRouter);
 app.use('/api/v1/courses', coursesRouter);
+app.use('/api/v1/enrollments', enrollmentsRouter);
+app.use('/api/v1/certificates', certificatesRouter);
+app.use('/api/v1/lecturer/courses', lecturerCoursesRouter);
+app.use('/api/v1/admin/courses', adminCoursesRouter);
+app.use('/api/v1/orders', ordersRouter);
+app.use('/api/v1/payments', paymentsRouter);
+app.use('/api/v1/subscriptions', subscriptionsRouter);
 app.use('/api/v1/practice', practiceRouter);
 app.use('/api/v1', learningPathRouter);
 

@@ -17,13 +17,13 @@ x-judge0-env: &judge0-env
   MAX_CPU_TIME_LIMIT: "5"
   MAX_CPU_EXTRA_TIME: "1"
   MAX_WALL_TIME_LIMIT: "10"
-  MAX_MEMORY_LIMIT: "2097152"
+  MAX_MEMORY_LIMIT: "524288"
   MAX_STACK_LIMIT: "65536"
   MAX_MAX_PROCESSES_AND_OR_THREADS: "60"
   ENABLE_PER_PROCESS_AND_THREAD_TIME_LIMIT: "true"
-  ALLOW_ENABLE_PER_PROCESS_AND_THREAD_TIME_LIMIT: "true"
+  ALLOW_ENABLE_PER_PROCESS_AND_THREAD_TIME_LIMIT: "false"
   ENABLE_PER_PROCESS_AND_THREAD_MEMORY_LIMIT: "true"
-  ALLOW_ENABLE_PER_PROCESS_AND_THREAD_MEMORY_LIMIT: "true"
+  ALLOW_ENABLE_PER_PROCESS_AND_THREAD_MEMORY_LIMIT: "false"
   MAX_FILE_SIZE: "4096"
   NUMBER_OF_RUNS: "1"
   MAX_NUMBER_OF_RUNS: "1"
@@ -112,6 +112,7 @@ services:
     tmpfs:
       - /tmp:rw,exec,nosuid,mode=1777,size=256m
       - /var/tmp:rw,noexec,nosuid,mode=1777,size=64m
+      - /box:rw,exec,nosuid,mode=0755,size=256m
       - /var/local/lib/isolate:rw,exec,nosuid,mode=0755,size=256m
       - /api/tmp:rw,noexec,nosuid,uid=1000,gid=999,mode=0755,size=64m
       - /api/log:rw,noexec,nosuid,uid=1000,gid=999,mode=0755,size=32m
@@ -135,6 +136,7 @@ services:
     tmpfs:
       - /tmp:rw,exec,nosuid,mode=1777,size=256m
       - /var/tmp:rw,noexec,nosuid,mode=1777,size=64m
+      - /box:rw,exec,nosuid,mode=0755,size=512m
       - /var/local/lib/isolate:rw,exec,nosuid,mode=0755,size=512m
       - /api/tmp:rw,noexec,nosuid,uid=1000,gid=999,mode=0755,size=64m
       - /api/log:rw,noexec,nosuid,uid=1000,gid=999,mode=0755,size=32m

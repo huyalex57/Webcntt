@@ -4,6 +4,7 @@ import {
   REPORT_REASON_LABELS,
   RESOURCE_TYPE_LABELS,
   TOPIC_LABELS,
+  type Course,
   type Resource,
 } from '@devstudy/shared';
 import {
@@ -14,6 +15,12 @@ import {
   useRejectResource,
   useResolveReport,
 } from '../features/resources/api';
+import {
+  useAdminCourses,
+  useApproveCourse,
+  useRejectCourse,
+} from '../features/courses/api';
+import { formatVND } from '../lib/utils';
 import { useAuth } from '../features/auth/AuthContext';
 import { CreateCourseModal } from '../features/courses/components';
 import { FEATURE_FLAGS } from '../lib/features';
@@ -37,16 +44,24 @@ export default function AdminPage() {
   const allowed = canModerate(session);
 
   const { data: queue = [], isLoading: loadingQueue } = useAdminResources('PENDING', allowed);
+  const { data: courseQueue = [], isLoading: loadingCourseQueue } = useAdminCourses(
+    'PENDING',
+    allowed
+  );
   const { data: reports = [], isLoading: loadingReports } = useAdminReports(allowed);
   const { data: stats } = useAdminStats(allowed);
 
   const approveMutation = useApproveResource();
   const rejectMutation = useRejectResource();
+  const approveCourseMutation = useApproveCourse();
+  const rejectCourseMutation = useRejectCourse();
   const resolveReportMutation = useResolveReport();
 
   const [rejectTarget, setRejectTarget] = useState<Resource | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [createCourseOpen, setCreateCourseOpen] = useState(false);
+  const [rejectCourseTarget, setRejectCourseTarget] = useState<Course | null>(null);
+  const [rejectCourseReason, setRejectCourseReason] = useState('');
 
   if (!allowed) {
     return (
@@ -102,6 +117,33 @@ export default function AdminPage() {
     }
   };
 
+  const handleApproveCourse = async (course: Course) => {
+    try {
+      await approveCourseMutation.mutateAsync(course.id);
+      toast.push(`Đã duyệt khoá học “${course.title}” → PUBLISHED (đã xoá cache & ghi AuditLog)`);
+    } catch (err: any) {
+      toast.push(err?.message || 'Không thể duyệt khoá học', 'error');
+    }
+  };
+
+  const handleConfirmRejectCourse = async () => {
+    if (!rejectCourseTarget) return;
+    if (rejectCourseReason.trim().length < 5) {
+      toast.push('Vui lòng nhập lý do từ chối khoá học (tối thiểu 5 ký tự)', 'error');
+      return;
+    }
+    try {
+      await rejectCourseMutation.mutateAsync({
+        courseId: rejectCourseTarget.id,
+        reason: rejectCourseReason.trim(),
+      });
+      toast.push(`Đã từ chối khoá học “${rejectCourseTarget.title}” → REJECTED (đã ghi AuditLog)`);
+      setRejectCourseTarget(null);
+      setRejectCourseReason('');
+    } catch (err: any) {
+      toast.push(err?.message || 'Không thể từ chối khoá học', 'error');
+    }
+  };
   return (
     <div>
       <PageHeader
@@ -188,6 +230,65 @@ export default function AdminPage() {
         )}
       </Card>
 
+      <Card className="mt-4 p-5">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="font-semibold">Hàng đợi duyệt khoá học (PENDING)</h3>
+          <Badge color={courseQueue.length > 0 ? 'amber' : 'green'}>
+            {courseQueue.length} chờ duyệt
+          </Badge>
+        </div>
+        {loadingCourseQueue ? (
+          <p className="mt-2 text-sm text-slate-500">Đang tải hàng đợi kiểm duyệt khoá học…</p>
+        ) : courseQueue.length === 0 ? (
+          <p className="mt-2 text-sm text-emerald-700">
+            Hàng đợi trống — mọi khoá học đã được xử lý.
+          </p>
+        ) : (
+          <ul className="mt-3 space-y-3">
+            {courseQueue.map((c) => (
+              <li
+                key={c.id}
+                className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 first:border-0 first:pt-0"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Link to={`/courses/${c.id}`} className="font-medium hover:text-primary">
+                      {c.title}
+                    </Link>
+                    <Badge color="navy">{c.category}</Badge>
+                    <Badge>{c.level}</Badge>
+                  </div>
+                  <p className="mt-1 text-sm text-slate-500">
+                    {c.instructor} · {formatVND(c.price)} · {c.sections.length} chương ·{' '}
+                    {c.lessonsCount} bài học
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <Link to={`/courses/${c.id}`}>
+                    <Button variant="outline">Xem trước</Button>
+                  </Link>
+                  <Button
+                    onClick={() => handleApproveCourse(c)}
+                    disabled={approveCourseMutation.isPending || rejectCourseMutation.isPending}
+                  >
+                    Duyệt
+                  </Button>
+                  <Button
+                    variant="danger"
+                    onClick={() => {
+                      setRejectCourseTarget(c);
+                      setRejectCourseReason('');
+                    }}
+                    disabled={approveCourseMutation.isPending || rejectCourseMutation.isPending}
+                  >
+                    Từ chối
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
       <Card className="mt-4 p-5">
         <h3 className="font-semibold">Báo cáo vi phạm</h3>
         {loadingReports ? (
@@ -305,6 +406,14 @@ export default function AdminPage() {
         </Card>
       )}
 
+      {/* Create Course Modal (ADMIN only) */}
+      {isAdmin(session) && (
+        <CreateCourseModal
+          open={createCourseOpen}
+          onClose={() => setCreateCourseOpen(false)}
+        />
+      )}
+
       {/* Reject Reason Modal */}
       <Modal
         open={Boolean(rejectTarget)}
@@ -341,13 +450,43 @@ export default function AdminPage() {
           </div>
         </div>
       </Modal>
-      {/* Create Course Modal (ADMIN only) */}
-      {isAdmin(session) && (
-        <CreateCourseModal
-          open={createCourseOpen}
-          onClose={() => setCreateCourseOpen(false)}
-        />
-      )}
+
+      {/* Reject Course Modal */}
+      <Modal
+        open={Boolean(rejectCourseTarget)}
+        onClose={() => setRejectCourseTarget(null)}
+        title="Từ chối khoá học"
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-slate-600">
+            Khoá học: <strong>{rejectCourseTarget?.title}</strong>
+          </p>
+          <Field label="Lý do từ chối (gửi cho giảng viên & lưu AuditLog) *">
+            <Textarea
+              rows={4}
+              value={rejectCourseReason}
+              onChange={(e) => setRejectCourseReason(e.target.value)}
+              placeholder="VD: Đề cương cần bổ sung thêm bài tập thực hành hoặc video bài 1 chưa rõ âm thanh…"
+            />
+          </Field>
+          <div className="flex justify-end gap-2">
+            <Button
+              variant="outline"
+              onClick={() => setRejectCourseTarget(null)}
+              disabled={rejectCourseMutation.isPending}
+            >
+              Huỷ
+            </Button>
+            <Button
+              variant="danger"
+              onClick={handleConfirmRejectCourse}
+              disabled={rejectCourseMutation.isPending}
+            >
+              {rejectCourseMutation.isPending ? 'Đang xử lý…' : 'Xác nhận từ chối'}
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

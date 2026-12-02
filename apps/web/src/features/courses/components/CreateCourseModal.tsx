@@ -1,23 +1,19 @@
 import { useState, type FormEvent } from 'react';
 import {
-  CreateCourseBodySchema,
+  COURSE_CATEGORIES,
+  CreateAdminCourseBodySchema,
   type Course,
+  type CreateAdminCourseBody,
   type CreateCourseSectionInput,
 } from '@devstudy/shared';
 import { Button, Field, Input, Modal, Select, Textarea } from '../../../components/ui';
 import { useAuth } from '../../auth/AuthContext';
 import { useToast } from '../../../lib/toast';
-import { useCreateCourse } from '../api';
+import { useCreateAdminCourse } from '../api';
 
-export const COURSE_CATEGORIES = [
-  'Backend & Microservices',
-  'Frontend & Fullstack',
-  'Data Science & AI',
-  'DevOps & Cloud',
-  'Thuật toán & ICPC',
-] as const;
+export { COURSE_CATEGORIES };
 
-const COURSE_LEVELS: Course['level'][] = ['Cơ bản', 'Trung cấp', 'Nâng cao'];
+const COURSE_LEVELS: CreateAdminCourseBody['level'][] = ['Cơ bản', 'Trung cấp', 'Nâng cao'];
 
 export interface CreateCourseModalProps {
   open: boolean;
@@ -40,12 +36,12 @@ function createInitialSections(): CreateCourseSectionInput[] {
 export function CreateCourseModal({ open, onClose, onCreated }: CreateCourseModalProps) {
   const { user } = useAuth();
   const toast = useToast();
-  const createMutation = useCreateCourse();
+  const createMutation = useCreateAdminCourse();
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState<string>(COURSE_CATEGORIES[0]);
-  const [level, setLevel] = useState<Course['level']>('Trung cấp');
+  const [level, setLevel] = useState<CreateAdminCourseBody['level']>('Trung cấp');
   const [instructor, setInstructor] = useState(user?.displayName || 'Quản Trị Viên Hệ Thống');
   const [instructorRole, setInstructorRole] = useState('Quản trị viên · Giảng viên CNTT');
   const [price, setPrice] = useState('299000');
@@ -151,7 +147,7 @@ export function CreateCourseModal({ open, onClose, onCreated }: CreateCourseModa
       .map((t) => t.trim())
       .filter(Boolean);
 
-    const parsed = CreateCourseBodySchema.safeParse({
+    const parsed = CreateAdminCourseBodySchema.safeParse({
       title,
       description,
       instructor,
@@ -234,7 +230,7 @@ export function CreateCourseModal({ open, onClose, onCreated }: CreateCourseModa
             <Select
               name="level"
               value={level}
-              onChange={(e) => setLevel(e.target.value as Course['level'])}
+              onChange={(e) => setLevel(e.target.value as CreateAdminCourseBody['level'])}
             >
               {COURSE_LEVELS.map((lv) => (
                 <option key={lv} value={lv}>

@@ -17,9 +17,9 @@ export class LearningPathService {
       where: { id: courseId },
       include: {
         sections: {
-          orderBy: { order: 'asc' },
+          orderBy: { orderIndex: 'asc' },
           include: {
-            lessons: { orderBy: { order: 'asc' } },
+            lessons: { orderBy: { orderIndex: 'asc' } },
           },
         },
       },

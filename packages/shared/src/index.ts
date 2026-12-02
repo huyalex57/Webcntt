@@ -4,6 +4,7 @@
 export * from './schemas/auth';
 export * from './schemas/resources';
 export * from './schemas/courses';
+export * from './schemas/payments';
 export * from './schemas/exams';
 export * from './schemas/playground';
 export * from './schemas/ai-practice';

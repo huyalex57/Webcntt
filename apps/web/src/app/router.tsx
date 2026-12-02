@@ -29,6 +29,8 @@ const AdminPage = lazy(() => import('../pages/AdminPage'));
 const ForgotPasswordPage = lazy(() => import('../pages/ForgotPasswordPage'));
 const ResetPasswordPage = lazy(() => import('../pages/ResetPasswordPage'));
 const ProfilePage = lazy(() => import('../pages/ProfilePage'));
+const CheckoutPage = lazy(() => import('../pages/CheckoutPage'));
+const CertificateVerifyPage = lazy(() => import('../pages/CertificateVerifyPage'));
 
 const routes: RouteObject[] = [
   {
@@ -79,6 +81,14 @@ const routes: RouteObject[] = [
         element: (
           <Suspense fallback={<LoadingFallback />}>
             <ResetPasswordPage />
+          </Suspense>
+        ),
+      },
+      {
+        path: '/certificates/:code',
+        element: (
+          <Suspense fallback={<LoadingFallback />}>
+            <CertificateVerifyPage />
           </Suspense>
         ),
       },
@@ -145,6 +155,16 @@ const routes: RouteObject[] = [
           <RequireAuth>
             <Suspense fallback={<LoadingFallback />}>
               <MyCoursesPage />
+            </Suspense>
+          </RequireAuth>
+        ),
+      },
+      {
+        path: '/checkout/:orderId',
+        element: (
+          <RequireAuth>
+            <Suspense fallback={<LoadingFallback />}>
+              <CheckoutPage />
             </Suspense>
           </RequireAuth>
         ),

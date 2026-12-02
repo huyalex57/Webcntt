@@ -1,4 +1,4 @@
-import type { Course, CreateCourseBody } from '@devstudy/shared';
+import type { Course, CreateAdminCourseBody } from '@devstudy/shared';
 import { apiClient } from '../../../lib/api-client';
 
 export async function fetchCourses(q = ''): Promise<Course[]> {
@@ -11,7 +11,7 @@ export async function fetchCourse(id: string): Promise<Course> {
   return apiClient<Course>(`/courses/${encodeURIComponent(id)}`);
 }
 
-export async function createCourse(payload: CreateCourseBody): Promise<Course> {
+export async function createAdminCourse(payload: CreateAdminCourseBody): Promise<Course> {
   return apiClient<Course>('/courses', {
     method: 'POST',
     body: JSON.stringify(payload),

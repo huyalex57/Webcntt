@@ -10,11 +10,13 @@ import { aiQuotaLimit } from '../lib/gating';
 export default function DashboardPage() {
   const { user } = useAuth();
   const session = user ? { role: user.role, plan: user.plan } : null;
-  const enrollments = useEnrollments();
+  const { data: enrollments = [] } = useEnrollments(Boolean(user));
   const { data: courses } = useCourses();
   const { data: exams } = useExams(FEATURE_FLAGS.examsFlow);
   const aiUsed = getDailyCount('ai-used');
-  const myCourses = (courses ?? []).filter((c) => enrollments.some((e) => e.courseId === c.id));
+  const myCourses = enrollments
+    .map((e) => e.course ?? (courses ?? []).find((c) => c.id === e.courseId))
+    .filter((c): c is NonNullable<typeof c> => Boolean(c));
   return (
     <div>
       <PageHeader
@@ -50,11 +52,13 @@ export default function DashboardPage() {
       <Card className="mt-4 p-5">
         <div className="flex items-center justify-between"><h3 className="font-semibold">Khoá học bạn đang theo học</h3><Link to="/my-courses" className="text-sm font-semibold text-primary">Xem toàn bộ →</Link></div>
         {myCourses.length === 0 ? <p className="mt-3 text-sm text-slate-500">Bạn chưa đăng ký khoá học nào. <Link to="/courses" className="font-semibold text-primary">Khám phá khoá học →</Link></p> : (
-          <ul className="mt-3 space-y-3">{myCourses.map((c) => { const e = enrollments.find((x) => x.courseId === c.id)!; return (
-            <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 first:border-0 first:pt-0">
-              <div><p className="font-medium">{c.title}</p><p className="text-sm text-slate-500">{e.completedLessons}/{e.totalLessons} bài · {e.progress}% hoàn thành</p></div>
-              <Link to={`/courses/${c.id}`}><Button variant="outline">Tiếp tục học</Button></Link>
-            </li>); })}</ul>
+          <ul className="mt-3 space-y-3">{myCourses.map((c) => {
+            const e = enrollments.find((x) => x.courseId === c.id)!; return (
+              <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 first:border-0 first:pt-0">
+                <div><p className="font-medium">{c.title}</p><p className="text-sm text-slate-500">{e.completedLessons}/{e.totalLessons} bài · {e.progress}% hoàn thành</p></div>
+                <Link to={`/courses/${c.id}`}><Button variant="outline">Tiếp tục học</Button></Link>
+              </li>);
+          })}</ul>
         )}
       </Card>
       <Card className="mt-4 p-5">

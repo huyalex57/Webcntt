@@ -1,4 +1,10 @@
-import type { PrismaClient } from '@prisma/client';
+import { CourseLevel, CourseStatus, type PrismaClient } from '@prisma/client';
+
+function mapSeedCourseLevel(level: string): CourseLevel {
+  if (level === 'Cơ bản' || level === 'BEGINNER') return CourseLevel.BEGINNER;
+  if (level === 'Nâng cao' || level === 'ADVANCED') return CourseLevel.ADVANCED;
+  return CourseLevel.INTERMEDIATE;
+}
 
 interface SeedLessonInput {
   id: string;
@@ -438,83 +444,146 @@ export const SEED_COURSES_DATA: SeedCourseInput[] = [
   },
 ];
 
-export async function seedAllCourses(prisma: PrismaClient): Promise<void> {
-  for (const c of SEED_COURSES_DATA) {
-    const course = await prisma.course.upsert({
-      where: { id: c.id },
-      update: {
-        title: c.title,
-        description: c.description,
-        instructor: c.instructor,
-        instructorRole: c.instructorRole,
-        category: c.category,
-        price: c.price,
-        originalPrice: c.originalPrice,
-        rating: c.rating,
-        ratingCount: c.ratingCount,
-        students: c.students,
-        hours: c.hours,
-        lessonsCount: c.lessonsCount,
-        labs: c.labs,
-        level: c.level,
-        tags: c.tags,
-        certificate: c.certificate,
-      },
+async function upsertSeedCourse(
+  prisma: PrismaClient,
+  c: SeedCourseInput,
+  instructorId: string
+): Promise<void> {
+  const level = mapSeedCourseLevel(c.level);
+
+  const slugConflict = await prisma.course.findUnique({
+    where: { slug: c.slug },
+    select: { id: true },
+  });
+  if (slugConflict && slugConflict.id !== c.id) {
+    await prisma.course.update({
+      where: { id: slugConflict.id },
+      data: { slug: `${c.slug}-legacy-${slugConflict.id.slice(-4)}` },
+    });
+  }
+
+  const course = await prisma.course.upsert({
+    where: { id: c.id },
+    update: {
+      slug: c.slug,
+      title: c.title,
+      description: c.description,
+      instructorId,
+      instructorName: c.instructor,
+      instructorRole: c.instructorRole,
+      category: c.category,
+      price: c.price,
+      originalPrice: c.originalPrice,
+      rating: c.rating,
+      ratingCount: c.ratingCount,
+      studentsCount: c.students,
+      hours: c.hours,
+      labsCount: c.labs,
+      level,
+      status: CourseStatus.PUBLISHED,
+      tags: c.tags,
+      certificate: c.certificate,
+    },
+    create: {
+      id: c.id,
+      slug: c.slug,
+      title: c.title,
+      description: c.description,
+      instructorId,
+      instructorName: c.instructor,
+      instructorRole: c.instructorRole,
+      category: c.category,
+      price: c.price,
+      originalPrice: c.originalPrice,
+      rating: c.rating,
+      ratingCount: c.ratingCount,
+      studentsCount: c.students,
+      hours: c.hours,
+      labsCount: c.labs,
+      level,
+      status: CourseStatus.PUBLISHED,
+      tags: c.tags,
+      certificate: c.certificate,
+    },
+  });
+
+  for (const s of c.sections) {
+    await prisma.section.upsert({
+      where: { id: s.id },
+      update: { title: s.title, orderIndex: s.order },
       create: {
-        id: c.id,
-        slug: c.slug,
-        title: c.title,
-        description: c.description,
-        instructor: c.instructor,
-        instructorRole: c.instructorRole,
-        category: c.category,
-        price: c.price,
-        originalPrice: c.originalPrice,
-        rating: c.rating,
-        ratingCount: c.ratingCount,
-        students: c.students,
-        hours: c.hours,
-        lessonsCount: c.lessonsCount,
-        labs: c.labs,
-        level: c.level,
-        tags: c.tags,
-        certificate: c.certificate,
+        id: s.id,
+        courseId: course.id,
+        title: s.title,
+        orderIndex: s.order,
       },
     });
 
-    for (const s of c.sections) {
-      await prisma.section.upsert({
-        where: { id: s.id },
-        update: { title: s.title, order: s.order },
+    for (const l of s.lessons) {
+      await prisma.lesson.upsert({
+        where: { id: l.id },
+        update: {
+          title: l.title,
+          durationMin: l.durationMin,
+          isFreePreview: l.free,
+          orderIndex: l.order,
+        },
         create: {
-          id: s.id,
-          courseId: course.id,
-          title: s.title,
-          order: s.order,
+          id: l.id,
+          sectionId: s.id,
+          title: l.title,
+          durationMin: l.durationMin,
+          isFreePreview: l.free,
+          orderIndex: l.order,
+          contentMarkdown: `### ${l.title}\nNội dung thực hành và tài liệu hướng dẫn cho bài học **${l.title}**.`,
         },
       });
-
-      for (const l of s.lessons) {
-        await prisma.lesson.upsert({
-          where: { id: l.id },
-          update: {
-            title: l.title,
-            durationMin: l.durationMin,
-            free: l.free,
-            order: l.order,
-          },
-          create: {
-            id: l.id,
-            sectionId: s.id,
-            title: l.title,
-            durationMin: l.durationMin,
-            free: l.free,
-            order: l.order,
-          },
-        });
-      }
     }
+  }
+}
+
+export async function seedAllCourses(
+  prisma: PrismaClient,
+  defaultInstructorId?: string
+): Promise<void> {
+  let instructorId = defaultInstructorId;
+  if (!instructorId) {
+    const fallbackInstructor = await prisma.user.findFirst({
+      where: { role: { in: ['LECTURER', 'ADMIN'] } },
+      select: { id: true },
+    });
+    if (!fallbackInstructor) {
+      throw new Error('Cannot seed courses without an existing LECTURER or ADMIN user');
+    }
+    instructorId = fallbackInstructor.id;
+  }
+
+  for (const c of SEED_COURSES_DATA) {
+    await upsertSeedCourse(prisma, c, instructorId);
   }
 
   console.log(`✓ Seeded ${SEED_COURSES_DATA.length} courses (c1–c10) with sections & lessons`);
+}
+
+export async function seedMissingCourses(
+  prisma: PrismaClient,
+  defaultInstructorId: string
+): Promise<number> {
+  const existing = await prisma.course.findMany({
+    where: { id: { in: SEED_COURSES_DATA.map((c) => c.id) } },
+    select: { id: true },
+  });
+  const existingIds = new Set(existing.map((c) => c.id));
+  const missing = SEED_COURSES_DATA.filter((c) => !existingIds.has(c.id));
+
+  for (const c of missing) {
+    await upsertSeedCourse(prisma, c, defaultInstructorId);
+  }
+
+  if (missing.length > 0) {
+    console.log(
+      `✓ Seeded ${missing.length} additional course(s) (${missing.map((c) => c.id).join(', ')})`
+    );
+  }
+  return missing.length;
 }

@@ -35,6 +35,19 @@ declare global {
   }
 }
 
+declare global {
+  namespace Express {
+    interface Request {
+      quota?: {
+        feature: QuotaFeature;
+        used: number;
+        limit: number;
+        remaining: number;
+      };
+    }
+  }
+}
+
 const QUOTA_LIMITS: Record<QuotaFeature, { FREE: number; PREMIUM: number }> = {
   ai_questions: {
     FREE: FREE_AI_QUOTA_PER_DAY,
