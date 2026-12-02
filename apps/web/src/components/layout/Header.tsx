@@ -8,6 +8,7 @@ export const NAV = [
   { to: '/resources', label: 'Kho tài liệu' },
   { to: '/courses', label: 'Khoá học' },
   { to: '/practice', label: 'Luyện AI' },
+  { to: '/chat', label: 'Trợ lý AI' },
   { to: '/playground', label: 'Playground' },
   ...(FEATURE_FLAGS.examsFlow ? [{ to: '/exams', label: 'Thi lập trình' }] : []),
   { to: '/pricing', label: 'Premium' },

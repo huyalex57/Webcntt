@@ -2,6 +2,7 @@ import { Outlet } from 'react-router-dom';
 import { Header } from './Header';
 import { Sidebar } from './Sidebar';
 import { Footer } from './Footer';
+import { GeminiChatWidget } from '../../features/chat';
 
 export function AppLayout() {
   return (
@@ -14,6 +15,7 @@ export function AppLayout() {
         </main>
       </div>
       <Footer demo />
+      <GeminiChatWidget />
     </div>
   );
 }

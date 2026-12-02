@@ -7,3 +7,4 @@ export * from './playground';
 export * from './ai-practice';
 export * from './common';
 export * from './learning-path';
+export * from './chat';

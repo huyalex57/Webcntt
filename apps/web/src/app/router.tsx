@@ -31,6 +31,7 @@ const ResetPasswordPage = lazy(() => import('../pages/ResetPasswordPage'));
 const ProfilePage = lazy(() => import('../pages/ProfilePage'));
 const CheckoutPage = lazy(() => import('../pages/CheckoutPage'));
 const CertificateVerifyPage = lazy(() => import('../pages/CertificateVerifyPage'));
+const ChatPage = lazy(() => import('../pages/ChatPage'));
 
 const routes: RouteObject[] = [
   {
@@ -185,6 +186,16 @@ const routes: RouteObject[] = [
           <RequireAuth>
             <Suspense fallback={<LoadingFallback />}>
               <PlaygroundPage />
+            </Suspense>
+          </RequireAuth>
+        ),
+      },
+      {
+        path: '/chat',
+        element: (
+          <RequireAuth>
+            <Suspense fallback={<LoadingFallback />}>
+              <ChatPage />
             </Suspense>
           </RequireAuth>
         ),

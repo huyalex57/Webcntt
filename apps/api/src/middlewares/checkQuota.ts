@@ -9,7 +9,7 @@ import {
 import { redis } from '../config/redis.js';
 import { sendError } from '../utils/response.js';
 
-export type QuotaFeature = 'ai_questions' | 'code_run';
+export type QuotaFeature = 'ai_questions' | 'ai_chat' | 'code_run';
 export type QuotaDelegate = (feature: QuotaFeature) => RequestHandler | null;
 
 let quotaDelegate: QuotaDelegate | null = null;
@@ -50,6 +50,10 @@ declare global {
 
 const QUOTA_LIMITS: Record<QuotaFeature, { FREE: number; PREMIUM: number }> = {
   ai_questions: {
+    FREE: FREE_AI_QUOTA_PER_DAY,
+    PREMIUM: PREMIUM_AI_QUOTA_PER_DAY,
+  },
+  ai_chat: {
     FREE: FREE_AI_QUOTA_PER_DAY,
     PREMIUM: PREMIUM_AI_QUOTA_PER_DAY,
   },
@@ -133,9 +137,15 @@ export function checkQuota(feature: QuotaFeature) {
       }
 
       if (currentUsage > maxLimit) {
+        const featureLabel =
+          feature === 'ai_questions'
+            ? 'câu hỏi AI'
+            : feature === 'ai_chat'
+              ? 'lượt hỏi Trợ lý AI'
+              : 'lượt chạy code';
         return sendError(
           res,
-          `Bạn đã dùng hết hạn mức ${feature === 'ai_questions' ? 'câu hỏi AI' : 'lượt chạy code'} trong ngày hôm nay`,
+          `Bạn đã dùng hết hạn mức ${featureLabel} trong ngày hôm nay`,
           429,
           'QUOTA_EXCEEDED',
           {

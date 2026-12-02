@@ -27,6 +27,7 @@ import {
 } from './modules/payments/payments.routes.js';
 import { learningPathRouter } from './modules/learning-path/learning-path.routes.js';
 import { practiceRouter } from './modules/practice/practice.routes.js';
+import { chatRouter } from './modules/chat/chat.routes.js';
 import { requireAuth } from './middlewares/requireAuth.js';
 import { requireRole } from './middlewares/requireRole.js';
 import { requirePlan } from './middlewares/requirePlan.js';
@@ -119,6 +120,7 @@ app.use('/api/v1/orders', ordersRouter);
 app.use('/api/v1/payments', paymentsRouter);
 app.use('/api/v1/subscriptions', subscriptionsRouter);
 app.use('/api/v1/practice', practiceRouter);
+app.use('/api/v1/chat', chatRouter);
 app.use('/api/v1', learningPathRouter);
 
 // Optional plug-and-play module mount (@devstudy/ai-review)

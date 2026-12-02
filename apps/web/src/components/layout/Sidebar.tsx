@@ -8,6 +8,7 @@ export const SIDEBAR = [
   { to: '/courses', label: 'Khoá học trực tuyến' },
   { to: '/my-courses', label: 'Khoá học của tôi' },
   { to: '/practice', label: 'AI ôn tập & Lộ trình' },
+  { to: '/chat', label: 'Trợ lý AI Gemini' },
   { to: '/playground', label: 'Code Playground' },
   ...(FEATURE_FLAGS.examsFlow ? [{ to: '/exams', label: 'Thi lập trình' }] : []),
   { to: '/admin', label: 'Quản trị & Kiểm duyệt' },
