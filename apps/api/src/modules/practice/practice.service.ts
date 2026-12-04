@@ -6,18 +6,24 @@ import {
   ResourceTopic,
 } from '@prisma/client';
 import {
+  PREMIUM_AI_QUOTA_PER_DAY,
   QUESTION_DIFFICULTY_LABELS,
   TOPIC_LABELS,
+  type PlanTier,
   type PracticeAnswerGraded,
   type PracticeAttemptSummary,
   type PracticeQuestionItem,
+  type PracticeQuotaSnapshot,
   type SkillProfile,
+  type StartTopicPracticeSetRequest,
+  type StartTopicPracticeSetResponse,
   type SubmitPracticeAttemptRequest,
   type SubmitPracticeAttemptResponse,
 } from '@devstudy/shared';
 import { prisma } from '../../config/prisma.js';
 import { env } from '../../config/env.js';
 import { coreEventBus } from '../../events/bus.js';
+import { consumeQuotaUnits, getQuotaUsage } from '../../middlewares/checkQuota.js';
 import { generateGeminiJsonWithFallback } from '../../utils/gemini-client.js';
 
 export interface GenerateGeminiPracticeSetInput {
@@ -288,6 +294,83 @@ export interface ListAttemptsFilter {
 }
 
 export class PracticeService {
+  static async getPracticeQuota(userId: string, plan: PlanTier): Promise<PracticeQuotaSnapshot> {
+    const usage = await getQuotaUsage('practice_questions', userId, plan);
+    return {
+      feature: 'practice_questions',
+      plan,
+      used: usage.used,
+      limit: usage.limit,
+      remaining: usage.remaining,
+      isUnlimited: plan === 'PREMIUM' || usage.limit >= PREMIUM_AI_QUOTA_PER_DAY,
+    };
+  }
+
+  static async startTopicPracticeSet(
+    userId: string,
+    plan: PlanTier,
+    input: StartTopicPracticeSetRequest
+  ): Promise<StartTopicPracticeSetResponse> {
+    let widened = false;
+    let questions = await PracticeService.listQuestions({
+      topic: input.topic as ResourceTopic,
+      level: input.level as QuestionLevel | undefined,
+      type: input.type as QuestionType | undefined,
+      limit: input.count,
+    });
+
+    if (questions.length === 0) {
+      const widenedQuestions = await PracticeService.listQuestions({
+        topic: input.topic as ResourceTopic,
+        limit: input.count,
+      });
+      if (widenedQuestions.length > 0) {
+        questions = widenedQuestions;
+        widened = true;
+      }
+    }
+
+    if (questions.length === 0) {
+      const quota = await PracticeService.getPracticeQuota(userId, plan);
+      return { questions: [], widened: false, quota };
+    }
+
+    const quotaRes = await consumeQuotaUnits(
+      'practice_questions',
+      userId,
+      plan,
+      questions.length
+    );
+
+    if (!quotaRes.allowed) {
+      throw {
+        status: 429,
+        code: 'QUOTA_EXCEEDED',
+        message: `Bạn chỉ còn ${quotaRes.remaining}/${quotaRes.limit} câu hỏi luyện tập miễn phí hôm nay (cần ${questions.length} câu). Hãy giảm số câu hoặc nâng cấp Premium.`,
+        details: {
+          feature: 'practice_questions',
+          plan,
+          used: quotaRes.used,
+          limit: quotaRes.limit,
+          remaining: quotaRes.remaining,
+        },
+      };
+    }
+
+    return {
+      questions,
+      widened,
+      quota: {
+        feature: 'practice_questions',
+        plan,
+        used: quotaRes.used,
+        limit: quotaRes.limit,
+        remaining: quotaRes.remaining,
+        isUnlimited: plan === 'PREMIUM' || quotaRes.limit >= PREMIUM_AI_QUOTA_PER_DAY,
+      },
+    };
+  }
+
   /**
    * Lấy danh sách câu hỏi APPROVED từ ngân hàng câu hỏi.
    * Tuyệt đối KHÔNG trả về correctIndex và explanation trước khi nộp bài.

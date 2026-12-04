@@ -341,4 +341,37 @@ describe('Phase 0 — Core Question Bank, Practice Attempts & EventBus', () => {
       expect(submitRes.body.data.answers).toHaveLength(10);
     });
   });
+
+  describe('Quota luyện tập chủ đề phía server (/practice/quota & /practice/topic-set)', () => {
+    it('FREE giới hạn 10 câu/ngày ở /practice/topic-set và trả 429 khi vượt ngưỡng', async () => {
+      const today = new Date().toISOString().slice(0, 10);
+      await redis.del(`quota:practice_questions:${student2Id}:${today}`);
+
+      const q1 = await request(app)
+        .get('/api/v1/practice/quota')
+        .set('Authorization', `Bearer ${student2Token}`);
+      expect(q1.status).toBe(200);
+      expect(q1.body.data.plan).toBe('FREE');
+      expect(q1.body.data.limit).toBe(10);
+      expect(q1.body.data.remaining).toBe(10);
+
+      const start1 = await request(app)
+        .post('/api/v1/practice/topic-set')
+        .set('Authorization', `Bearer ${student2Token}`)
+        .send({ topic: 'CTDL', count: 10 });
+      expect(start1.status).toBe(200);
+      expect(start1.body.data.questions).toHaveLength(10);
+      expect(start1.body.data.quota.used).toBe(10);
+      expect(start1.body.data.quota.remaining).toBe(0);
+
+      const startBlocked = await request(app)
+        .post('/api/v1/practice/topic-set')
+        .set('Authorization', `Bearer ${student2Token}`)
+        .send({ topic: 'CSDL', count: 5 });
+      expect(startBlocked.status).toBe(429);
+      expect(startBlocked.body.error.code).toBe('QUOTA_EXCEEDED');
+
+      await redis.del(`quota:practice_questions:${student2Id}:${today}`);
+    });
+  });
 });

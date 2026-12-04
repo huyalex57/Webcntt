@@ -11,12 +11,18 @@ import {
 } from '../features/resources/components';
 import { Button, EmptyState, PageHeader, Pagination, SkeletonCard, Tabs } from '../components/ui';
 import { FEATURE_FLAGS } from '../lib/features';
+import { canCreateResource } from '../lib/gating';
 import { useAuth } from '../features/auth/AuthContext';
 
 const PAGE_SIZE = 6;
 
 export default function ResourcesPage() {
   const { user } = useAuth();
+  const session = user ? { role: user.role, plan: user.plan } : null;
+  const canUploadResource =
+    canCreateResource(session) &&
+    (FEATURE_FLAGS.lecturerFlow || user?.role !== 'LECTURER');
+
   const [searchParams, setSearchParams] = useSearchParams();
   const [activeTab, setActiveTab] = useState<'all' | 'mine' | 'saved'>('all');
   const [q, setQ] = useState(() => searchParams.get('q') || '');
@@ -32,7 +38,18 @@ export default function ResourcesPage() {
       setTopic(urlTopic);
       setPage(1);
     }
-  }, [searchParams]);
+  }, [searchParams, topic]);
+
+  // Reset restricted tabs whenever role changes (e.g. RoleSwitcher or logout)
+  useEffect(() => {
+    if (!user && activeTab !== 'all') {
+      setActiveTab('all');
+      setPage(1);
+    } else if (!canUploadResource && activeTab === 'mine') {
+      setActiveTab('all');
+      setPage(1);
+    }
+  }, [user, canUploadResource, activeTab]);
 
   const filter = useMemo(
     () => ({
@@ -51,11 +68,35 @@ export default function ResourcesPage() {
   const shouldQuery = activeTab === 'all' || Boolean(user);
   const { data, isLoading } = useResourcesPaginated(filter, shouldQuery);
   const { data: bookmarks = [] } = useBookmarks(Boolean(user));
-  const { data: mySummary } = useResourcesPaginated({ mine: true, limit: 1 }, Boolean(user));
+  const { data: mySummary } = useResourcesPaginated(
+    { mine: true, limit: 1 },
+    Boolean(user && canUploadResource)
+  );
 
   const pageItems = data?.items ?? [];
   const totalCount = data?.meta?.total ?? pageItems.length;
   const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
+
+  const visibleTabs = useMemo(() => {
+    const tabs: Array<{ id: 'all' | 'mine' | 'saved'; label: string; count?: number }> = [
+      { id: 'all', label: 'Tất cả tài liệu' },
+    ];
+    if (canUploadResource) {
+      tabs.push({
+        id: 'mine',
+        label: 'Tài liệu của tôi',
+        count: mySummary?.meta?.total ?? 0,
+      });
+    }
+    if (user) {
+      tabs.push({
+        id: 'saved',
+        label: 'Đã lưu (Bộ sưu tập)',
+        count: bookmarks.length,
+      });
+    }
+    return tabs;
+  }, [canUploadResource, user, mySummary?.meta?.total, bookmarks.length]);
 
   const handleFilterChange = useCallback(
     (updates: { q?: string; topic?: string; type?: string; source?: string }) => {
@@ -84,7 +125,7 @@ export default function ResourcesPage() {
             : 'Thư viện giáo trình chính quy, slide bài giảng, đề thi mẫu, bài tập lớn và cheat-sheet — tìm kiếm toàn văn (FTS) & kiểm duyệt học thuật.'
         }
         actions={
-          user ? (
+          canUploadResource ? (
             <Button onClick={() => setContributeOpen(true)}>
               + Đóng góp tài liệu
             </Button>
@@ -92,27 +133,16 @@ export default function ResourcesPage() {
         }
       />
 
-      {/* Tabs */}
-      <Tabs
-        tabs={[
-          { id: 'all', label: 'Tất cả tài liệu' },
-          {
-            id: 'mine',
-            label: 'Tài liệu của tôi',
-            count: user ? mySummary?.meta?.total ?? 0 : 0,
-          },
-          {
-            id: 'saved',
-            label: 'Đã lưu (Bộ sưu tập)',
-            count: user ? bookmarks.length : 0,
-          },
-        ]}
-        activeId={activeTab}
-        onChange={(id) => {
-          setActiveTab(id as typeof activeTab);
-          setPage(1);
-        }}
-      />
+      {visibleTabs.length > 1 && (
+        <Tabs
+          tabs={visibleTabs}
+          activeId={activeTab}
+          onChange={(id) => {
+            setActiveTab(id as typeof activeTab);
+            setPage(1);
+          }}
+        />
+      )}
 
       <ResourceFilterBar
         q={q}
@@ -126,7 +156,7 @@ export default function ResourcesPage() {
       {!shouldQuery ? (
         <EmptyState
           title="Vui lòng đăng nhập"
-          hint="Đăng nhập để xem tài liệu bạn đã đóng góp hoặc bộ sưu tập đã lưu."
+          hint="Đăng nhập để xem bộ sưu tập tài liệu bạn đã lưu."
         />
       ) : isLoading ? (
         <div className="grid gap-4 md:grid-cols-2">
@@ -138,21 +168,21 @@ export default function ResourcesPage() {
         <EmptyState
           title={
             activeTab === 'mine'
-              ? 'Bạn chưa đóng góp tài liệu nào'
+              ? 'Bạn chưa đăng tải tài liệu nào'
               : activeTab === 'saved'
-              ? 'Bộ sưu tập của bạn đang trống'
-              : 'Không tìm thấy tài liệu phù hợp'
+                ? 'Bộ sưu tập của bạn đang trống'
+                : 'Không tìm thấy tài liệu phù hợp'
           }
           hint={
             activeTab === 'mine'
-              ? 'Hãy chia sẻ đề thi, giáo trình hoặc slide để hỗ trợ cộng đồng sinh viên CNTT.'
+              ? 'Hãy tải lên giáo trình, đề thi hoặc slide để chia sẻ cho sinh viên CNTT.'
               : activeTab === 'saved'
-              ? 'Nhấn "Lưu vào bộ sưu tập" trên các tài liệu bạn muốn xem lại sau.'
-              : 'Thử thay đổi từ khoá hoặc xoá các bộ lọc đang chọn.'
+                ? 'Nhấn "Lưu vào bộ sưu tập" trên các tài liệu bạn muốn xem lại sau.'
+                : 'Thử thay đổi từ khoá hoặc xoá các bộ lọc đang chọn.'
           }
           action={
-            activeTab === 'mine' && user ? (
-              <Button onClick={() => setContributeOpen(true)}>Đóng góp tài liệu ngay</Button>
+            activeTab === 'mine' && canUploadResource ? (
+              <Button onClick={() => setContributeOpen(true)}>Đăng tài liệu ngay</Button>
             ) : undefined
           }
         />
@@ -170,10 +200,12 @@ export default function ResourcesPage() {
         </div>
       )}
 
-      <ContributeResourceModal
-        open={contributeOpen}
-        onClose={() => setContributeOpen(false)}
-      />
+      {canUploadResource && (
+        <ContributeResourceModal
+          open={contributeOpen}
+          onClose={() => setContributeOpen(false)}
+        />
+      )}
     </div>
   );
 }

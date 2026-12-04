@@ -4,7 +4,9 @@ import {
   LevelSchema,
   QuestionDifficultySchema,
   QuestionTypeSchema,
+  StartTopicPracticeSetRequestSchema,
   TopicSchema,
+  type PlanTier,
 } from '@devstudy/shared';
 import { PracticeService } from './practice.service.js';
 import { sendError, sendSuccess } from '../../utils/response.js';
@@ -32,6 +34,42 @@ const GenerateGeminiSetBodySchema = z.object({
 });
 
 export class PracticeController {
+  static async getQuota(req: Request, res: Response) {
+    try {
+      const quota = await PracticeService.getPracticeQuota(
+        req.user!.userId,
+        req.user!.plan as PlanTier
+      );
+      return sendSuccess(res, quota);
+    } catch (err: any) {
+      return sendError(res, err.message || 'Lỗi máy chủ', err.status || 500, err.code, err.details);
+    }
+  }
+
+  static async startTopicSet(req: Request, res: Response) {
+    const parsed = StartTopicPracticeSetRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return sendError(
+        res,
+        'Tham số tạo bộ luyện tập không hợp lệ',
+        400,
+        'VALIDATION_ERROR',
+        parsed.error.format()
+      );
+    }
+
+    try {
+      const result = await PracticeService.startTopicPracticeSet(
+        req.user!.userId,
+        req.user!.plan as PlanTier,
+        parsed.data
+      );
+      return sendSuccess(res, result);
+    } catch (err: any) {
+      return sendError(res, err.message || 'Lỗi máy chủ', err.status || 500, err.code, err.details);
+    }
+  }
+
   static async listQuestions(req: Request, res: Response) {
     const parsed = ListQuestionsQuerySchema.safeParse(req.query);
     if (!parsed.success) {

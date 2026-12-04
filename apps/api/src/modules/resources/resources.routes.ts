@@ -3,6 +3,7 @@ import {
   CreateReportBodySchema,
   CreateResourceBodySchema,
   CreateResourceReviewBodySchema,
+  HideResourceBodySchema,
   PresignUploadRequestSchema,
   RejectResourceBodySchema,
 } from '@devstudy/shared';
@@ -20,12 +21,14 @@ resourcesRouter.get('/bookmarks', requireAuth, resourcesController.listBookmarks
 resourcesRouter.post(
   '/presign-upload',
   requireAuth,
+  requireRole('LECTURER', 'MODERATOR', 'ADMIN'),
   validateBody(PresignUploadRequestSchema),
   resourcesController.presignUploadHandler
 );
 resourcesRouter.post(
   '/',
   requireAuth,
+  requireRole('LECTURER', 'MODERATOR', 'ADMIN'),
   validateBody(CreateResourceBodySchema),
   resourcesController.createResourceHandler
 );
@@ -60,6 +63,11 @@ adminResourcesRouter.patch(
 );
 adminResourcesRouter.get('/', resourcesController.listAdminResourcesHandler);
 adminResourcesRouter.patch('/:id/approve', resourcesController.approveResourceHandler);
+adminResourcesRouter.patch(
+  '/:id/hide',
+  validateBody(HideResourceBodySchema),
+  resourcesController.hideResourceHandler
+);
 adminResourcesRouter.patch(
   '/:id/reject',
   validateBody(RejectResourceBodySchema),

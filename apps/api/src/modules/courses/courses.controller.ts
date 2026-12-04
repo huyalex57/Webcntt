@@ -292,10 +292,15 @@ export async function listAdminCoursesHandler(req: Request, res: Response) {
 
 export async function approveCourseHandler(req: Request, res: Response) {
   try {
-    const data = await coursesService.approveCourse(String(req.params.id), req.user!.userId, {
-      ipAddress: req.ip,
-      userAgent: req.headers['user-agent'],
-    });
+    const data = await coursesService.approveCourse(
+      String(req.params.id),
+      req.user!.userId,
+      req.user!.role as Role,
+      {
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      }
+    );
     return sendSuccess(res, data);
   } catch (err: any) {
     return handleControllerError(res, err, 'Không thể phê duyệt khoá học');
@@ -307,6 +312,7 @@ export async function rejectCourseHandler(req: Request, res: Response) {
     const data = await coursesService.rejectCourse(
       String(req.params.id),
       req.user!.userId,
+      req.user!.role as Role,
       req.body.reason,
       {
         ipAddress: req.ip,

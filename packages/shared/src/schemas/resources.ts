@@ -4,7 +4,7 @@ import {
   MAX_RESOURCE_FILE_SIZE_BYTES,
 } from '../constants';
 
-export const ResourceStatusSchema = z.enum(['PENDING', 'PUBLISHED', 'REJECTED']);
+export const ResourceStatusSchema = z.enum(['PENDING', 'PUBLISHED', 'REJECTED', 'HIDDEN']);
 export type ResourceStatus = z.infer<typeof ResourceStatusSchema>;
 
 export const ResourceTypeSchema = z.enum([
@@ -185,6 +185,30 @@ export const RejectResourceBodySchema = z.object({
 });
 export type RejectResourceBody = z.infer<typeof RejectResourceBodySchema>;
 
+export const HideResourceBodySchema = z.object({
+  reason: z.string().trim().min(5, 'Vui lòng nhập lý do tạm ẩn tài liệu (tối thiểu 5 ký tự)').max(500),
+});
+export type HideResourceBody = z.infer<typeof HideResourceBodySchema>;
+
+export const ReportDecisionSchema = z.enum(['VIOLATION', 'NO_VIOLATION']);
+export type ReportDecision = z.infer<typeof ReportDecisionSchema>;
+
+export const ResolveReportBodySchema = z
+  .object({
+    decision: ReportDecisionSchema.optional(),
+    note: z.string().trim().max(500).optional(),
+  })
+  .superRefine((val, ctx) => {
+    if (val.decision === 'VIOLATION' && (!val.note || val.note.trim().length < 5)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Vui lòng nhập lý do gỡ tài liệu (tối thiểu 5 ký tự)',
+        path: ['note'],
+      });
+    }
+  });
+export type ResolveReportBody = z.infer<typeof ResolveReportBodySchema>;
+
 export interface ResourceComment {
   id: string;
   resourceId: string;
@@ -200,6 +224,8 @@ export interface ResourceReportItem {
   id: string;
   resourceId: string;
   resourceTitle: string;
+  resourceStatus?: ResourceStatus;
+  authorRole?: string;
   reason: ReportReason;
   detail: string;
   reporterEmail: string;

@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { Role } from '@prisma/client';
+import { ResolveReportBodySchema } from '@devstudy/shared';
 import * as resourcesService from './resources.service.js';
 import { sendError, sendSuccess } from '../../utils/response.js';
 
@@ -154,6 +155,7 @@ export async function approveResourceHandler(req: Request, res: Response) {
     const updated = await resourcesService.approveResource(
       String(req.params.id),
       req.user!.userId,
+      req.user!.role as Role,
       {
         ipAddress: req.ip,
         userAgent: req.headers['user-agent'],
@@ -165,11 +167,30 @@ export async function approveResourceHandler(req: Request, res: Response) {
   }
 }
 
+export async function hideResourceHandler(req: Request, res: Response) {
+  try {
+    const updated = await resourcesService.hideResource(
+      String(req.params.id),
+      req.user!.userId,
+      req.user!.role as Role,
+      req.body.reason,
+      {
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      }
+    );
+    return sendSuccess(res, updated);
+  } catch (err) {
+    return handleErr(res, err, 'Lỗi tạm ẩn tài liệu');
+  }
+}
+
 export async function rejectResourceHandler(req: Request, res: Response) {
   try {
     const updated = await resourcesService.rejectResource(
       String(req.params.id),
       req.user!.userId,
+      req.user!.role as Role,
       req.body.reason,
       {
         ipAddress: req.ip,
@@ -192,10 +213,23 @@ export async function listAdminReportsHandler(_req: Request, res: Response) {
 }
 
 export async function resolveReportHandler(req: Request, res: Response) {
+  const parsed = ResolveReportBodySchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    return sendError(
+      res,
+      'Dữ liệu xử lý báo cáo không hợp lệ',
+      400,
+      'VALIDATION_ERROR',
+      parsed.error.format()
+    );
+  }
+
   try {
     const report = await resourcesService.resolveReport(
       String(req.params.reportId),
       req.user!.userId,
+      req.user!.role as Role,
+      parsed.data,
       {
         ipAddress: req.ip,
         userAgent: req.headers['user-agent'],

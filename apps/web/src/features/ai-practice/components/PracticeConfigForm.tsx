@@ -88,7 +88,7 @@ export function PracticeConfigForm({
         <div className="rounded border border-border bg-surface p-3">
           <QuotaBar used={used} limit={quotaLimit} label="Quota luyện tập hôm nay" />
           <p className="mt-1 text-xs text-slate-500">
-            Free: giới hạn cơ bản theo ngày. Premium: mở rộng hạn mức và phân tích sâu.
+            Free: giới hạn 10 câu/ngày. Premium: không giới hạn luyện tập theo chủ đề.
           </p>
         </div>
       )}
@@ -97,11 +97,11 @@ export function PracticeConfigForm({
       </Button>
       {!hideLegacyQuota && remaining < count && (
         <p className="text-sm text-red-600">
-          Hết quota Free —{' '}
+          Còn {remaining} câu miễn phí hôm nay —{' '}
           <Link to="/pricing" className="font-semibold underline">
-            nâng cấp Premium
+            xem quyền lợi Premium
           </Link>{' '}
-          để tiếp tục.
+          hoặc giảm số câu để tiếp tục.
         </p>
       )}
     </div>

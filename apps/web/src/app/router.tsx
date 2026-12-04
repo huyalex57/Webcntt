@@ -183,11 +183,9 @@ const routes: RouteObject[] = [
       {
         path: '/playground',
         element: (
-          <RequireAuth>
-            <Suspense fallback={<LoadingFallback />}>
-              <PlaygroundPage />
-            </Suspense>
-          </RequireAuth>
+          <Suspense fallback={<LoadingFallback />}>
+            <PlaygroundPage />
+          </Suspense>
         ),
       },
       {

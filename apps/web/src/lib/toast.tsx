@@ -79,3 +79,7 @@ export function useToast() {
   if (!c) throw new Error('useToast phải dùng trong ToastProvider');
   return c;
 }
+
+export function useOptionalToast() {
+  return useContext(Ctx);
+}

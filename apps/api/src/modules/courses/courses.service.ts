@@ -1303,11 +1303,22 @@ export async function listAdminCourses(status?: string): Promise<Course[]> {
 export async function approveCourse(
   courseId: string,
   moderatorId: string,
+  actorRole: Role,
   meta: { ipAddress?: string; userAgent?: string }
 ): Promise<Course> {
-  const existing = await prisma.course.findUnique({ where: { id: courseId } });
+  const existing = await prisma.course.findUnique({
+    where: { id: courseId },
+    include: { instructor: { select: { role: true } } },
+  });
   if (!existing) {
     throw { status: 404, code: 'COURSE_NOT_FOUND', message: 'Không tìm thấy khoá học' };
+  }
+  if (existing.instructor.role === Role.ADMIN && actorRole === Role.MODERATOR) {
+    throw {
+      status: 403,
+      code: 'MODERATION_CONFLICT',
+      message: 'Moderator không thể tự duyệt khoá học thuộc quyền sở hữu của Admin',
+    };
   }
 
   const updated = await prisma.$transaction(async (tx) => {
@@ -1348,12 +1359,23 @@ export async function approveCourse(
 export async function rejectCourse(
   courseId: string,
   moderatorId: string,
+  actorRole: Role,
   reason: string,
   meta: { ipAddress?: string; userAgent?: string }
 ): Promise<Course> {
-  const existing = await prisma.course.findUnique({ where: { id: courseId } });
+  const existing = await prisma.course.findUnique({
+    where: { id: courseId },
+    include: { instructor: { select: { role: true } } },
+  });
   if (!existing) {
     throw { status: 404, code: 'COURSE_NOT_FOUND', message: 'Không tìm thấy khoá học' };
+  }
+  if (existing.instructor.role === Role.ADMIN && actorRole === Role.MODERATOR) {
+    throw {
+      status: 403,
+      code: 'MODERATION_CONFLICT',
+      message: 'Moderator không thể từ chối khoá học thuộc quyền sở hữu của Admin',
+    };
   }
 
   const updated = await prisma.$transaction(async (tx) => {

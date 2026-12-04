@@ -600,7 +600,19 @@ export default function CourseDetailPage() {
             Hỗ trợ SV 60% · Học thử các bài mở miễn phí trước khi đăng ký
           </p>
 
-          {isEnrolled ? (
+          {c.status && c.status !== 'PUBLISHED' ? (
+            <div className="mt-4 space-y-2 rounded border border-amber-200 bg-amber-50 p-3">
+              <Badge color="amber">Trạng thái: {c.status}</Badge>
+              <p className="text-xs text-amber-900">
+                Khoá học chưa được xuất bản nên học viên chưa thể đăng ký.
+              </p>
+              {canPreviewAll && (
+                <Link to="/admin" className="inline-block text-xs font-semibold text-primary hover:underline">
+                  Quay lại trang Kiểm duyệt →
+                </Link>
+              )}
+            </div>
+          ) : isEnrolled ? (
             <div className="mt-4 space-y-3">
               <Badge color="green">Đã đăng ký — Enrollment đang hoạt động</Badge>
               <p className="text-sm text-slate-600">
@@ -616,8 +628,14 @@ export default function CourseDetailPage() {
             <div className="mt-4 space-y-2">
               <Badge color="blue">Bạn là giảng viên của khoá học này</Badge>
               <p className="text-xs text-slate-600">
-                Bạn có thể xem trước toàn bộ bài giảng và quản lý nội dung tại tab Khoá học giảng
-                dạy.
+                Bạn có thể xem trước toàn bộ bài giảng và quản lý nội dung khoá học.
+              </p>
+            </div>
+          ) : canPreviewAll ? (
+            <div className="mt-4 space-y-2 rounded border border-blue-200 bg-blue-50 p-3">
+              <Badge color="blue">Quyền xem trước ({user?.role})</Badge>
+              <p className="text-xs text-slate-600">
+                Tài khoản {user?.role} được phép xem trước toàn bộ nội dung bài giảng để kiểm duyệt và quản trị.
               </p>
             </div>
           ) : (

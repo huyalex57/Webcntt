@@ -135,7 +135,9 @@ const demoUsers: SeedUserConfig[] = [
   },
 ];
 
-const QUICKSORT_CPP = `#include <bits/stdc++.h>
+const QUICKSORT_CPP = `#include <iostream>
+#include <utility>
+#include <vector>
 using namespace std;
 // DevStudy Hub • Sandbox C++ (GCC)
 int partition(vector<int>& arr, int low, int high) {
@@ -171,6 +173,7 @@ const seedLanguages = [
     judge0Id: 54,
     monacoLanguage: 'cpp',
     extension: 'cpp',
+    isActive: true,
     starterCode: QUICKSORT_CPP,
   },
   {
@@ -179,6 +182,7 @@ const seedLanguages = [
     judge0Id: 50,
     monacoLanguage: 'c',
     extension: 'c',
+    isActive: true,
     starterCode: `#include <stdio.h>
 // DevStudy Hub • C (GCC)
 int main() {
@@ -192,6 +196,7 @@ int main() {
     judge0Id: 71,
     monacoLanguage: 'python',
     extension: 'py',
+    isActive: true,
     starterCode: `# DevStudy Hub • Python 3
 def main():
     print("Hello, DevStudy Hub!")
@@ -205,6 +210,7 @@ if __name__ == "__main__":
     judge0Id: 62,
     monacoLanguage: 'java',
     extension: 'java',
+    isActive: false,
     starterCode: `// DevStudy Hub • Java
 public class Main {
     public static void main(String[] args) {
@@ -218,6 +224,7 @@ public class Main {
     judge0Id: 60,
     monacoLanguage: 'go',
     extension: 'go',
+    isActive: false,
     starterCode: `package main
 // DevStudy Hub • Go
 import "fmt"
@@ -773,7 +780,7 @@ async function main() {
         monacoLanguage: lang.monacoLanguage,
         extension: lang.extension,
         starterCode: lang.starterCode,
-        isActive: true,
+        isActive: lang.isActive,
       },
       create: lang,
     });
@@ -1076,27 +1083,24 @@ async function main() {
   console.log(`✓ Seeded ${seedReports.length} content reports (OPEN & RESOLVED)`);
 
   // 7. Seed Code Snippets (Workflow §5.5 & Business Flow §4.4)
-  // Note: Keep studentFreeId (huy.nd@edu.vn) at 2 snippets so they remain under the FREE limit of 3 snippets
+  // Note: Keep studentFreeId (huy.nd@edu.vn) at 2 lightweight snippets so they remain under the FREE limit of 3 snippets
+  const studentPremiumSnippetIds = [
+    'snip-linh-c',
+    'snip-linh-cpp',
+    'snip-linh-python',
+  ];
+
   const seedSnippets = [
     {
       id: 'snip-huy-bst-cpp',
-      title: 'binary_search_tree.cpp',
+      title: 'sum_two_numbers.cpp',
       languageId: languageMap.get('cpp')!,
       userId: studentFreeId,
-      code: `#include <bits/stdc++.h>
-using namespace std;
-struct Node { int val; Node *l, *r; };
-Node* insert(Node* root, int v) {
-  if (!root) return new Node{v, nullptr, nullptr};
-  if (v < root->val) root->l = insert(root->l, v);
-  else root->r = insert(root->r, v);
-  return root;
-}
+      code: `#include <iostream>
 int main() {
-  Node* root = nullptr;
-  for (int x : {50, 30, 70, 20, 40}) root = insert(root, x);
-  cout << "BST OK\\n";
-  return 0;
+    int a = 12, b = 8;
+    std::cout << "Sum = " << (a + b) << "\\n";
+    return 0;
 }`,
       isPublic: true,
       lastRunStatus: RunStatus.AC,
@@ -1118,142 +1122,53 @@ if __name__ == "__main__":
       lastRunStatus: RunStatus.AC,
     },
     {
-      id: 'snip-linh-dijkstra-cpp',
-      title: 'dijkstra_min_heap.cpp',
-      languageId: languageMap.get('cpp')!,
-      userId: studentPremiumId,
-      code: `#include <bits/stdc++.h>
-using namespace std;
-using pii = pair<long long, int>;
-
-int main() {
-  int n = 5;
-  vector<vector<pair<int, int>>> adj(n + 1);
-  adj[1].push_back({2, 2}); adj[1].push_back({3, 4});
-  adj[2].push_back({3, 1}); adj[3].push_back({5, 3});
-  vector<long long> dist(n + 1, 1e18);
-  priority_queue<pii, vector<pii>, greater<pii>> pq;
-  dist[1] = 0; pq.push({0, 1});
-  while (!pq.empty()) {
-    auto [d, u] = pq.top(); pq.pop();
-    if (d > dist[u]) continue;
-    for (auto [v, w] : adj[u]) {
-      if (dist[u] + w < dist[v]) {
-        dist[v] = dist[u] + w;
-        pq.push({dist[v], v});
-      }
-    }
-  }
-  cout << "Shortest to 5: " << dist[5] << "\\n";
-  return 0;
-}`,
-      isPublic: true,
-      lastRunStatus: RunStatus.AC,
-    },
-    {
-      id: 'snip-linh-segtree-cpp',
-      title: 'segment_tree_sum.cpp',
-      languageId: languageMap.get('cpp')!,
-      userId: studentPremiumId,
-      code: `#include <bits/stdc++.h>
-using namespace std;
-
-struct SegTree {
-  int n;
-  vector<long long> tree;
-  SegTree(int n) : n(n), tree(4 * n + 1, 0) {}
-  void update(int node, int l, int r, int idx, int val) {
-    if (l == r) { tree[node] += val; return; }
-    int mid = l + (r - l) / 2;
-    if (idx <= mid) update(node * 2, l, mid, idx, val);
-    else update(node * 2 + 1, mid + 1, r, idx, val);
-    tree[node] = tree[node * 2] + tree[node * 2 + 1];
-  }
-};
-
-int main() {
-  SegTree st(8);
-  st.update(1, 1, 8, 3, 42);
-  cout << "Root sum: " << st.tree[1] << "\\n";
-}`,
-      isPublic: true,
-      lastRunStatus: RunStatus.AC,
-    },
-    {
-      id: 'snip-linh-lru-java',
-      title: 'LRUCache.java',
-      languageId: languageMap.get('java')!,
-      userId: studentPremiumId,
-      code: `import java.util.*;
-
-public class Main {
-    public static void main(String[] args) {
-        Map<Integer, String> cache = new LinkedHashMap<>(16, 0.75f, true);
-        cache.put(1, "Page A");
-        cache.put(2, "Page B");
-        System.out.println("Loaded: " + cache.get(1));
-    }
-}`,
-      isPublic: true,
-      lastRunStatus: RunStatus.AC,
-    },
-    {
-      id: 'snip-linh-worker-go',
-      title: 'worker_pool.go',
-      languageId: languageMap.get('go')!,
-      userId: studentPremiumId,
-      code: `package main
-
-import (
-    "fmt"
-    "sync"
-)
-
-func main() {
-    var wg sync.WaitGroup
-    jobs := make(chan int, 5)
-    for w := 1; w <= 2; w++ {
-        wg.Add(1)
-        go func(id int) {
-            defer wg.Done()
-            for j := range jobs {
-                fmt.Printf("Worker %d processed job %d\\n", id, j)
-            }
-        }(w)
-    }
-    for j := 1; j <= 4; j++ {
-        jobs <- j
-    }
-    close(jobs)
-    wg.Wait()
-}`,
-      isPublic: true,
-      lastRunStatus: RunStatus.AC,
-    },
-    {
-      id: 'snip-linh-pthreads-c',
-      title: 'posix_mutex_counter.c',
+      id: 'snip-linh-c',
+      title: 'hello_sum.c',
       languageId: languageMap.get('c')!,
       userId: studentPremiumId,
       code: `#include <stdio.h>
-#include <pthread.h>
-
-int counter = 0;
-pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
-
 int main() {
-    pthread_mutex_lock(&lock);
-    counter += 100;
-    pthread_mutex_unlock(&lock);
-    printf("Counter = %d\\n", counter);
+    int sum = 0;
+    for (int i = 1; i <= 5; i++) {
+        sum += i;
+    }
+    printf("Sum = %d\\n", sum);
     return 0;
 }`,
-      isPublic: false,
+      isPublic: true,
+      lastRunStatus: RunStatus.AC,
+    },
+    {
+      id: 'snip-linh-cpp',
+      title: 'array_sum.cpp',
+      languageId: languageMap.get('cpp')!,
+      userId: studentPremiumId,
+      code: `#include <iostream>
+int main() {
+    int arr[] = {1, 2, 3, 4, 5};
+    int sum = 0;
+    for (int x : arr) {
+        sum += x;
+    }
+    std::cout << "Sum = " << sum << "\\n";
+    return 0;
+}`,
+      isPublic: true,
+      lastRunStatus: RunStatus.AC,
+    },
+    {
+      id: 'snip-linh-python',
+      title: 'sum_numbers.py',
+      languageId: languageMap.get('python')!,
+      userId: studentPremiumId,
+      code: `nums = [1, 2, 3, 4, 5]
+print("Sum =", sum(nums))`,
+      isPublic: true,
       lastRunStatus: RunStatus.AC,
     },
     {
       id: 'snip-bao-judge-solution',
-      title: 'exam_dijkstra_reference_solution.cpp',
+      title: 'reference_solution.cpp',
       languageId: languageMap.get('cpp')!,
       userId: lecturerPremiumId,
       code: QUICKSORT_CPP,
@@ -1267,6 +1182,14 @@ int main() {
     where: {
       userId: studentFreeId,
       id: { notIn: ['snip-huy-bst-cpp', 'snip-huy-fib-py'] },
+    },
+  });
+
+  // Keep studentPremiumId strictly at 1 lightweight snippet per supported language (5 snippets total)
+  await prisma.codeSnippet.deleteMany({
+    where: {
+      userId: studentPremiumId,
+      id: { notIn: studentPremiumSnippetIds },
     },
   });
 

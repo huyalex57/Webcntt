@@ -125,7 +125,7 @@ export default function ResourceDetailPage() {
               color={
                 r.status === 'PUBLISHED'
                   ? 'green'
-                  : r.status === 'PENDING'
+                  : r.status === 'PENDING' || r.status === 'HIDDEN'
                   ? 'amber'
                   : 'red'
               }
@@ -173,7 +173,8 @@ export default function ResourceDetailPage() {
           </div>
           {!user && (
             <p className="mt-3 text-sm text-amber-700">
-              Guest chỉ xem trước 30% tài liệu. Đăng nhập để tải toàn bộ file qua Presigned URL và lưu bộ sưu tập.
+              Chế độ Khách (Guest) chỉ xem thông tin mô tả và đánh giá. Đăng nhập để tải file qua
+              Presigned URL, lưu bộ sưu tập hoặc báo cáo vi phạm.
             </p>
           )}
 

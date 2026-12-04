@@ -2,6 +2,7 @@
 // Barrel re-export: schemas and constants.
 
 export * from './schemas/auth';
+export * from './schemas/admin';
 export * from './schemas/resources';
 export * from './schemas/courses';
 export * from './schemas/payments';

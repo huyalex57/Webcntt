@@ -1,25 +1,25 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../features/auth/AuthContext';
 import { RoleSwitcher } from '../../features/auth/components/RoleSwitcher';
-import { FEATURE_FLAGS } from '../../lib/features';
+import { getHeaderNav } from '../../lib/navigation';
 
-export const NAV = [
-  { to: '/resources', label: 'Kho tài liệu' },
-  { to: '/courses', label: 'Khoá học' },
-  { to: '/practice', label: 'Luyện AI' },
-  { to: '/chat', label: 'Trợ lý AI' },
-  { to: '/playground', label: 'Playground' },
-  ...(FEATURE_FLAGS.examsFlow ? [{ to: '/exams', label: 'Thi lập trình' }] : []),
-  { to: '/pricing', label: 'Premium' },
-];
+export const NAV = getHeaderNav(null);
 
 export function Header() {
   const { user, logout } = useAuth();
   const nav = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
+  const navItems = useMemo(() => getHeaderNav(user), [user]);
+  const isStaff = Boolean(user && (user.role === 'ADMIN' || user.role === 'MODERATOR'));
   const closeMenu = () => setMobileMenuOpen(false);
+
+  const handleLogout = () => {
+    closeMenu();
+    nav('/login', { replace: true, state: null });
+    void logout();
+  };
 
   return (
     <header className="sticky top-0 z-40 border-b border-border bg-white">
@@ -46,13 +46,13 @@ export function Header() {
         </div>
 
         {/* Desktop Navigation */}
-        <nav className="hidden items-center gap-1 lg:flex">
-          {NAV.map((n) => (
+        <nav className="hidden items-center gap-0.5 lg:flex">
+          {navItems.map((n) => (
             <NavLink
               key={n.to}
               to={n.to}
               className={({ isActive }) =>
-                `rounded px-3 py-2 text-sm font-medium transition-colors ${
+                `whitespace-nowrap rounded px-2.5 py-2 text-sm font-medium transition-colors ${
                   isActive ? 'bg-surface text-primary font-semibold' : 'text-slate-600 hover:bg-surface hover:text-ink'
                 }`
               }
@@ -63,7 +63,7 @@ export function Header() {
         </nav>
 
         {/* Right Actions */}
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           <div className="hidden md:flex">
             <RoleSwitcher />
           </div>
@@ -72,17 +72,17 @@ export function Header() {
             <div className="flex items-center gap-2">
               <Link
                 to="/profile"
-                className="flex items-center gap-1.5 rounded border border-border-strong px-3 py-1.5 text-sm font-medium hover:bg-surface transition-colors"
+                className="flex items-center gap-1.5 rounded border border-border-strong px-2.5 py-1.5 text-sm font-medium hover:bg-surface transition-colors"
                 title="Xem trang cá nhân"
               >
-                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-white">
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-white">
                   {user.displayName.charAt(0)}
                 </span>
-                <span className="max-w-[120px] truncate sm:max-w-none">{user.displayName}</span>
+                <span className="max-w-[110px] truncate xl:max-w-[160px]">{user.displayName}</span>
               </Link>
               <button
-                onClick={logout}
-                className="rounded px-2.5 py-1.5 text-xs text-slate-500 hover:bg-surface hover:text-red-600 transition-colors"
+                onClick={handleLogout}
+                className="whitespace-nowrap rounded px-2.5 py-1.5 text-xs text-slate-500 hover:bg-surface hover:text-red-600 transition-colors"
               >
                 Đăng xuất
               </button>
@@ -113,7 +113,7 @@ export function Header() {
             <RoleSwitcher />
           </div>
           <nav className="flex flex-col gap-1">
-            {NAV.map((n) => (
+            {navItems.map((n) => (
               <NavLink
                 key={n.to}
                 to={n.to}
@@ -130,6 +130,15 @@ export function Header() {
             {user && (
               <>
                 <div className="my-2 border-t border-border" />
+                {isStaff && (
+                  <NavLink
+                    to="/admin"
+                    onClick={closeMenu}
+                    className="rounded-md px-3 py-2 text-base font-medium text-primary hover:bg-surface"
+                  >
+                    {user.role === 'ADMIN' ? 'Quản trị hệ thống' : 'Kiểm duyệt nội dung'}
+                  </NavLink>
+                )}
                 <NavLink
                   to="/dashboard"
                   onClick={closeMenu}

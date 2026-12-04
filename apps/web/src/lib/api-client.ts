@@ -6,6 +6,22 @@ const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:4000/api
 let inMemoryAccessToken: string | null = null;
 let refreshPromise: Promise<{ accessToken: string; user?: any }> | null = null;
 
+type AccountLockedListener = (message: string) => void;
+const accountLockedListeners = new Set<AccountLockedListener>();
+
+export function onAccountLocked(listener: AccountLockedListener): () => void {
+  accountLockedListeners.add(listener);
+  return () => {
+    accountLockedListeners.delete(listener);
+  };
+}
+
+function notifyAccountLocked(message: string) {
+  for (const listener of accountLockedListeners) {
+    listener(message);
+  }
+}
+
 export function setAccessToken(token: string | null) {
   inMemoryAccessToken = token;
 }
@@ -44,12 +60,14 @@ export function refreshSession<TUser = any>(): Promise<{ accessToken: string; us
 
     if (!refreshRes.ok || !refreshJson?.data?.accessToken) {
       setAccessToken(null);
-      throw (
-        refreshJson?.error || {
-          message: 'Refresh failed',
-          status: refreshRes.status,
-        }
-      );
+      const errObj = refreshJson?.error || {
+        message: 'Refresh failed',
+        status: refreshRes.status,
+      };
+      if (errObj?.code === 'ACCOUNT_LOCKED') {
+        notifyAccountLocked(errObj.message || 'Tài khoản đã bị khoá.');
+      }
+      throw errObj;
     }
 
     const newToken = refreshJson.data.accessToken as string;
@@ -131,12 +149,14 @@ async function executeRequest<T>(
       }
 
       if (!retryResponse.ok) {
-        throw (
-          retryJson?.error || {
-            message: `Yêu cầu thất bại với mã lỗi HTTP ${retryResponse.status}`,
-            status: retryResponse.status,
-          }
-        );
+        const retryErr = retryJson?.error || {
+          message: `Yêu cầu thất bại với mã lỗi HTTP ${retryResponse.status}`,
+          status: retryResponse.status,
+        };
+        if (retryErr?.code === 'ACCOUNT_LOCKED' && !endpoint.includes('/auth/login')) {
+          notifyAccountLocked(retryErr.message || 'Tài khoản đã bị khoá.');
+        }
+        throw retryErr;
       }
 
       return {
@@ -157,12 +177,14 @@ async function executeRequest<T>(
   }
 
   if (!response.ok) {
-    throw (
-      json?.error || {
-        message: `Yêu cầu thất bại với mã lỗi HTTP ${response.status}`,
-        status: response.status,
-      }
-    );
+    const errObj = json?.error || {
+      message: `Yêu cầu thất bại với mã lỗi HTTP ${response.status}`,
+      status: response.status,
+    };
+    if (errObj?.code === 'ACCOUNT_LOCKED' && !endpoint.includes('/auth/login')) {
+      notifyAccountLocked(errObj.message || 'Tài khoản đã bị khoá.');
+    }
+    throw errObj;
   }
 
   return {

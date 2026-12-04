@@ -11,10 +11,12 @@ export interface ResourceCardProps {
 export function ResourceCard({ resource: r }: ResourceCardProps) {
   return (
     <Card className="p-5">
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <Badge color="blue">{TOPIC_LABELS[r.topic]}</Badge>
         <Badge>{RESOURCE_TYPE_LABELS[r.type]}</Badge>
         {r.status === 'PENDING' && <Badge color="amber">PENDING — chờ duyệt</Badge>}
+        {r.status === 'HIDDEN' && <Badge color="amber">HIDDEN — tạm ẩn</Badge>}
+        {r.status === 'REJECTED' && <Badge color="red">REJECTED — từ chối</Badge>}
       </div>
       <h3 className="mt-2 font-semibold leading-snug">
         <Link to={`/resources/${r.id}`} className="hover:text-primary">

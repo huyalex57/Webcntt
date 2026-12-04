@@ -13,6 +13,7 @@ import type {
   CreateReportBody,
   CreateResourceBody,
   CreateResourceReviewBody,
+  ResolveReportBody,
   Resource,
   ResourceComment,
 } from '@devstudy/shared';
@@ -540,7 +541,10 @@ export async function toggleBookmark(userId: string, resourceId: string) {
 
 export async function listBookmarks(userId: string) {
   const collections = await prisma.collection.findMany({
-    where: { userId },
+    where: {
+      userId,
+      resource: { status: ResourceStatus.PUBLISHED },
+    },
     orderBy: { createdAt: 'desc' },
     include: {
       resource: {
@@ -708,15 +712,30 @@ export async function listAdminResources(status?: string) {
   return rows.map((r) => mapResource(r));
 }
 
+function assertNoModerationConflict(authorRole: Role, actorRole: Role) {
+  if (authorRole === Role.ADMIN && actorRole === Role.MODERATOR) {
+    throw {
+      status: 403,
+      code: 'MODERATION_CONFLICT',
+      message: 'Moderator không thể tự kiểm duyệt hoặc xử lý nội dung thuộc quyền sở hữu của Admin',
+    };
+  }
+}
+
 export async function approveResource(
   resourceId: string,
   moderatorId: string,
+  actorRole: Role,
   meta: { ipAddress?: string; userAgent?: string }
 ) {
-  const existing = await prisma.resource.findUnique({ where: { id: resourceId } });
+  const existing = await prisma.resource.findUnique({
+    where: { id: resourceId },
+    include: { author: { select: { role: true } } },
+  });
   if (!existing) {
     throw { status: 404, code: 'RESOURCE_NOT_FOUND', message: 'Không tìm thấy tài liệu' };
   }
+  assertNoModerationConflict(existing.author.role, actorRole);
 
   const updated = await prisma.$transaction(async (tx) => {
     const res = await tx.resource.update({
@@ -756,16 +775,83 @@ export async function approveResource(
   return mapResource(updated);
 }
 
-export async function rejectResource(
+export async function hideResource(
   resourceId: string,
   moderatorId: string,
+  actorRole: Role,
   reason: string,
   meta: { ipAddress?: string; userAgent?: string }
 ) {
-  const existing = await prisma.resource.findUnique({ where: { id: resourceId } });
+  const existing = await prisma.resource.findUnique({
+    where: { id: resourceId },
+    include: { author: { select: { role: true } } },
+  });
   if (!existing) {
     throw { status: 404, code: 'RESOURCE_NOT_FOUND', message: 'Không tìm thấy tài liệu' };
   }
+  assertNoModerationConflict(existing.author.role, actorRole);
+
+  if (existing.status !== ResourceStatus.PUBLISHED && existing.status !== ResourceStatus.HIDDEN) {
+    throw {
+      status: 400,
+      code: 'INVALID_RESOURCE_STATUS',
+      message: 'Chỉ có thể tạm ẩn tài liệu đang ở trạng thái PUBLISHED',
+    };
+  }
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const res = await tx.resource.update({
+      where: { id: resourceId },
+      data: {
+        status: ResourceStatus.HIDDEN,
+        reviewedById: moderatorId,
+        reviewedAt: new Date(),
+      },
+      include: {
+        author: { select: { id: true, displayName: true, role: true } },
+        tags: { include: { tag: true } },
+      },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        userId: moderatorId,
+        action: 'RESOURCE_HIDE',
+        resource: 'Resource',
+        resourceId,
+        metadata: {
+          previousStatus: existing.status,
+          newStatus: ResourceStatus.HIDDEN,
+          title: existing.title,
+          reason,
+        },
+        ipAddress: meta.ipAddress,
+        userAgent: meta.userAgent,
+      },
+    });
+
+    return res;
+  });
+
+  await invalidateTrendingCache();
+  return mapResource(updated);
+}
+
+export async function rejectResource(
+  resourceId: string,
+  moderatorId: string,
+  actorRole: Role,
+  reason: string,
+  meta: { ipAddress?: string; userAgent?: string }
+) {
+  const existing = await prisma.resource.findUnique({
+    where: { id: resourceId },
+    include: { author: { select: { role: true } } },
+  });
+  if (!existing) {
+    throw { status: 404, code: 'RESOURCE_NOT_FOUND', message: 'Không tìm thấy tài liệu' };
+  }
+  assertNoModerationConflict(existing.author.role, actorRole);
 
   const updated = await prisma.$transaction(async (tx) => {
     const res = await tx.resource.update({
@@ -810,7 +896,14 @@ export async function listAdminReports() {
   const reports = await prisma.report.findMany({
     orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
     include: {
-      resource: { select: { id: true, title: true } },
+      resource: {
+        select: {
+          id: true,
+          title: true,
+          status: true,
+          author: { select: { role: true } },
+        },
+      },
       reporter: { select: { email: true, displayName: true } },
     },
   });
@@ -819,6 +912,8 @@ export async function listAdminReports() {
     id: r.id,
     resourceId: r.resourceId,
     resourceTitle: r.resource.title,
+    resourceStatus: r.resource.status,
+    authorRole: r.resource.author.role,
     reason: r.reason,
     detail: r.detail,
     reporterEmail: r.reporter.email,
@@ -831,22 +926,73 @@ export async function listAdminReports() {
 export async function resolveReport(
   reportId: string,
   moderatorId: string,
+  actorRole: Role,
+  body: ResolveReportBody | undefined,
   meta: { ipAddress?: string; userAgent?: string }
 ) {
-  const existing = await prisma.report.findUnique({ where: { id: reportId } });
+  const existing = await prisma.report.findUnique({
+    where: { id: reportId },
+    include: {
+      resource: {
+        include: { author: { select: { role: true } } },
+      },
+    },
+  });
   if (!existing) {
     throw { status: 404, code: 'REPORT_NOT_FOUND', message: 'Không tìm thấy báo cáo' };
   }
+  assertNoModerationConflict(existing.resource.author.role, actorRole);
+
+  const now = new Date();
+  const decision = body?.decision;
+  const note = body?.note?.trim();
 
   const updated = await prisma.$transaction(async (tx) => {
+    const nextReportStatus =
+      decision === 'NO_VIOLATION' ? ReportStatus.DISMISSED : ReportStatus.RESOLVED;
+
     const rep = await tx.report.update({
       where: { id: reportId },
       data: {
-        status: ReportStatus.RESOLVED,
+        status: nextReportStatus,
         resolvedById: moderatorId,
-        resolvedAt: new Date(),
+        resolvedAt: now,
       },
     });
+
+    if (decision === 'VIOLATION') {
+      await tx.resource.update({
+        where: { id: existing.resourceId },
+        data: {
+          status: ResourceStatus.REJECTED,
+          rejectionReason: note || 'Vi phạm quy định nội dung học liệu',
+          reviewedById: moderatorId,
+          reviewedAt: now,
+        },
+      });
+
+      await tx.report.updateMany({
+        where: {
+          resourceId: existing.resourceId,
+          status: ReportStatus.OPEN,
+          id: { not: reportId },
+        },
+        data: {
+          status: ReportStatus.RESOLVED,
+          resolvedById: moderatorId,
+          resolvedAt: now,
+        },
+      });
+    } else if (decision === 'NO_VIOLATION' && existing.resource.status === ResourceStatus.HIDDEN) {
+      await tx.resource.update({
+        where: { id: existing.resourceId },
+        data: {
+          status: ResourceStatus.PUBLISHED,
+          reviewedById: moderatorId,
+          reviewedAt: now,
+        },
+      });
+    }
 
     await tx.auditLog.create({
       data: {
@@ -857,6 +1003,8 @@ export async function resolveReport(
         metadata: {
           targetResourceId: existing.resourceId,
           reason: existing.reason,
+          decision: decision ?? 'RESOLVED',
+          note: note || undefined,
         },
         ipAddress: meta.ipAddress,
         userAgent: meta.userAgent,
@@ -865,6 +1013,10 @@ export async function resolveReport(
 
     return rep;
   });
+
+  if (decision === 'VIOLATION' || decision === 'NO_VIOLATION') {
+    await invalidateTrendingCache();
+  }
 
   return updated;
 }

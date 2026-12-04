@@ -192,7 +192,7 @@ function mapSnippet(s: {
 
 export async function listUserSnippets(userId: string): Promise<CodeSnippet[]> {
   const rows = await prisma.codeSnippet.findMany({
-    where: { userId },
+    where: { userId, language: { isActive: true } },
     orderBy: { updatedAt: 'desc' },
     include: { language: { select: { slug: true } } },
   });
@@ -203,11 +203,19 @@ export async function listUserSnippets(userId: string): Promise<CodeSnippet[]> {
 export async function getSnippetById(id: string, viewerUserId?: string): Promise<CodeSnippet> {
   const snippet = await prisma.codeSnippet.findUnique({
     where: { id },
-    include: { language: { select: { slug: true } } },
+    include: { language: { select: { slug: true, isActive: true } } },
   });
 
   if (!snippet) {
     throw { status: 404, code: 'SNIPPET_NOT_FOUND', message: 'Không tìm thấy snippet' };
+  }
+
+  if (!snippet.language.isActive) {
+    throw {
+      status: 400,
+      code: 'UNSUPPORTED_LANGUAGE',
+      message: `Ngôn ngữ lập trình "${snippet.language.slug}" hiện đang tạm ẩn`,
+    };
   }
 
   if (!snippet.isPublic && snippet.userId !== viewerUserId) {
@@ -227,7 +235,9 @@ export async function createSnippet(
   body: CreateSnippetBody
 ): Promise<CodeSnippet> {
   const limits = getPlanSandboxLimits(plan);
-  const currentCount = await prisma.codeSnippet.count({ where: { userId } });
+  const currentCount = await prisma.codeSnippet.count({
+    where: { userId, language: { isActive: true } },
+  });
 
   if (currentCount >= limits.snippetLimit) {
     throw {

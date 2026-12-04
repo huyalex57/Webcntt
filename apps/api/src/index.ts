@@ -12,6 +12,7 @@ import {
   adminResourcesRouter,
   resourcesRouter,
 } from './modules/resources/resources.routes.js';
+import { adminRouter } from './modules/admin/admin.routes.js';
 import { codeRouter } from './modules/code/code.routes.js';
 import {
   adminCoursesRouter,
@@ -116,6 +117,7 @@ app.use('/api/v1/enrollments', enrollmentsRouter);
 app.use('/api/v1/certificates', certificatesRouter);
 app.use('/api/v1/lecturer/courses', lecturerCoursesRouter);
 app.use('/api/v1/admin/courses', adminCoursesRouter);
+app.use('/api/v1/admin', adminRouter);
 app.use('/api/v1/orders', ordersRouter);
 app.use('/api/v1/payments', paymentsRouter);
 app.use('/api/v1/subscriptions', subscriptionsRouter);

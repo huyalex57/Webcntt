@@ -14,6 +14,11 @@ enum Role {
   ADMIN
 }
 
+enum UserStatus {
+  ACTIVE
+  LOCKED
+}
+
 enum PlanTier {
   FREE
   PREMIUM
@@ -29,6 +34,7 @@ enum ResourceStatus {
   PENDING
   PUBLISHED
   REJECTED
+  HIDDEN
 }
 
 enum ResourceType {
@@ -132,14 +138,17 @@ enum PaymentStatus {
   REFUNDED
 }
 model User {
-  id            String    @id @default(cuid())
-  email         String    @unique
+  id            String     @id @default(cuid())
+  email         String     @unique
   passwordHash  String
   displayName   String
-  role          Role      @default(STUDENT)
-  emailVerified Boolean   @default(false)
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  role          Role       @default(STUDENT)
+  status        UserStatus @default(ACTIVE)
+  lockedAt      DateTime?
+  lockReason    String?
+  emailVerified Boolean    @default(false)
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
 
   profile           Profile?
   subscription      Subscription?
