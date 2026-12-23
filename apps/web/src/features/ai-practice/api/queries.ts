@@ -3,6 +3,7 @@ import type {
   Level,
   PracticeSetRequest,
   QuestionType,
+  StartTopicPracticeSetRequest,
   SubmitPracticeAttemptRequest,
   Topic,
 } from '@devstudy/shared';
@@ -15,10 +16,12 @@ import {
   fetchAiReviewRecommendations,
   fetchPracticeAttempts,
   fetchPracticeQuestions,
+  fetchPracticeQuota,
   fetchPracticeSkillProfiles,
   generateAiReviewSummary,
   generateGeminiPracticeSet,
   probeAiReviewStatus,
+  startTopicPracticeSet,
   submitPracticeAttempt,
 } from './client';
 import type {
@@ -28,12 +31,31 @@ import type {
 } from './types';
 
 export const practiceQueryKeys = {
+  quota: ['practice', 'quota'] as const,
   skillProfiles: ['practice', 'skill-profiles'] as const,
   attempts: ['practice', 'attempts'] as const,
   aiStatus: ['ai-review', 'status'] as const,
   aiQuota: ['ai-review', 'quota'] as const,
   aiRecommendations: ['ai-review', 'recommendations'] as const,
   aiExamSets: ['ai-review', 'exam-sets'] as const,
+};
+
+export const usePracticeQuota = (enabled: boolean, userId?: string | null) =>
+  useQuery({
+    queryKey: [...practiceQueryKeys.quota, userId ?? 'anon'],
+    queryFn: fetchPracticeQuota,
+    enabled,
+    retry: false,
+  });
+
+export const useStartTopicPracticeSet = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: StartTopicPracticeSetRequest) => startTopicPracticeSet(payload),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: practiceQueryKeys.quota });
+    },
+  });
 };
 
 /** Legacy mock generator kept for VITE_USE_MOCK=true fallback */
@@ -157,7 +179,12 @@ export const useGenerateAiReviewSummary = () => {
   });
 };
 
-export const useGenerateGeminiPracticeSet = () =>
-  useMutation({
+export const useGenerateGeminiPracticeSet = () => {
+  const qc = useQueryClient();
+  return useMutation({
     mutationFn: (payload: GenerateGeminiPracticeSetRequest) => generateGeminiPracticeSet(payload),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: practiceQueryKeys.aiQuota });
+    },
   });
+};

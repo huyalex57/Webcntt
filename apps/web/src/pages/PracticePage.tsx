@@ -21,9 +21,10 @@ import {
   useGenerateGeminiPracticeSet,
   useGeneratePracticeSet,
   useLoadAiExamSetDetail,
-  useLoadPracticeQuestions,
   usePracticeAttempts,
+  usePracticeQuota,
   usePracticeSkillProfiles,
+  useStartTopicPracticeSet,
   useSubmitPracticeAttempt,
   type ActivePracticeSession,
   type AiReviewExamSetDetailDto,
@@ -141,11 +142,19 @@ export default function PracticePage() {
   }, [user?.id]);
 
   // Real Core Practice API hooks
+  const practiceQuotaQuery = usePracticeQuota(useRealApi, user?.id);
   const skillProfilesQuery = usePracticeSkillProfiles(useRealApi, user?.id);
   const attemptsQuery = usePracticeAttempts(useRealApi, 6, user?.id);
-  const loadQuestionsMut = useLoadPracticeQuestions();
+  const startTopicSetMut = useStartTopicPracticeSet();
   const submitAttemptMut = useSubmitPracticeAttempt();
   const mockGenMut = useGeneratePracticeSet();
+
+  const effectiveTopicUsed = useRealApi ? (practiceQuotaQuery.data?.used ?? 0) : used;
+  const effectiveTopicLimit = useRealApi
+    ? practiceQuotaQuery.data?.isUnlimited
+      ? Infinity
+      : (practiceQuotaQuery.data?.limit ?? legacyQuotaLimit)
+    : legacyQuotaLimit;
 
   // Plug-and-play AI Review probe & hooks (strictly STUDENT + module enabled)
   const aiStatusQuery = useAiReviewStatus(useRealApi && isStudent);
@@ -239,31 +248,25 @@ export default function PracticePage() {
     }
 
     try {
-      const questions = await loadQuestionsMut.mutateAsync({
+      const res = await startTopicSetMut.mutateAsync({
         topic,
         level,
         type: qtype,
-        limit: count,
+        count,
       });
 
-      // If strict filter by level/type has no results, widen to topic-only APPROVED pool and inform user
-      let widenedNotice: string | null = null;
-      let finalQuestions = questions;
-      if (questions.length === 0) {
-        finalQuestions = await loadQuestionsMut.mutateAsync({ topic, limit: count });
-        if (finalQuestions.length > 0) {
-          widenedNotice = `Không có câu hỏi khớp đúng trình độ "${LEVEL_LABELS[level]}" và dạng "${QUESTION_TYPE_LABELS[qtype]}" cho ${TOPIC_LABELS[topic]}; hệ thống đã tự mở rộng sang toàn bộ câu hỏi đã duyệt của chủ đề này (${finalQuestions.length} câu).`;
-          toast.push(widenedNotice, 'info');
-        }
+      const finalQuestions = res.questions;
+      const widenedNotice = res.widened
+        ? `Không có câu hỏi khớp đúng trình độ "${LEVEL_LABELS[level]}" và dạng "${QUESTION_TYPE_LABELS[qtype]}" cho ${TOPIC_LABELS[topic]}; hệ thống đã tự mở rộng sang toàn bộ câu hỏi đã duyệt của chủ đề này (${finalQuestions.length} câu).`
+        : null;
+
+      if (widenedNotice) {
+        toast.push(widenedNotice, 'info');
       }
 
       if (finalQuestions.length === 0) {
         toast.push('Không tìm thấy câu hỏi đã duyệt cho chủ đề này.', 'error');
         return;
-      }
-
-      if (!aiReviewEnabled) {
-        setUsed(addDailyCount('ai-used', finalQuestions.length));
       }
 
       startSession({
@@ -288,6 +291,10 @@ export default function PracticePage() {
         })),
       });
     } catch (err: any) {
+      if (isQuotaError(err)) {
+        toast.push(err.message || 'Bạn đã hết hạn mức câu hỏi luyện tập hôm nay.', 'error');
+        return;
+      }
       toast.push(err?.message || 'Không thể tải bộ câu hỏi luyện tập', 'error');
     }
   };
@@ -379,6 +386,11 @@ export default function PracticePage() {
           : `Đã tạo ${res.questions.length} câu hỏi ôn tập (chế độ dự phòng).`
       );
     } catch (err: any) {
+      if (isQuotaError(err)) {
+        setQuotaError(err);
+        toast.push(err.message || 'Bạn đã dùng hết hạn mức tạo bộ câu hỏi hôm nay.', 'error');
+        return;
+      }
       toast.push(err?.message || 'Không thể tạo bộ câu hỏi bằng Gemini', 'error');
     }
   };
@@ -558,10 +570,9 @@ export default function PracticePage() {
               level={level}
               count={count}
               qtype={qtype}
-              used={used}
-              quotaLimit={legacyQuotaLimit}
-              isPending={loadQuestionsMut.isPending || mockGenMut.isPending}
-              hideLegacyQuota={aiReviewEnabled}
+              used={effectiveTopicUsed}
+              quotaLimit={effectiveTopicLimit}
+              isPending={startTopicSetMut.isPending || mockGenMut.isPending}
               onTopicChange={setTopic}
               onLevelChange={setLevel}
               onCountChange={setCount}

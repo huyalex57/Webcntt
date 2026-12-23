@@ -5,8 +5,12 @@ import {
   type PlanTier,
   type Role,
   FREE_AI_QUOTA_PER_DAY,
+  FREE_CPU_LIMIT_S,
+  FREE_MEMORY_LIMIT_KB,
   FREE_RUN_QUOTA_PER_DAY,
   FREE_SNIPPET_LIMIT,
+  PREMIUM_CPU_LIMIT_S,
+  PREMIUM_MEMORY_LIMIT_KB,
   PREMIUM_RUN_QUOTA_PER_DAY,
   PREMIUM_SNIPPET_LIMIT,
 } from '@devstudy/shared';
@@ -17,7 +21,8 @@ export const canDownload = (s: Session) => !!s;
 export const canPractice = (s: Session) => !!s;
 export const canUsePlayground = (s: Session) => !!s;
 export const canJoinExam = (s: Session) => !!s;
-export const canCreateResource = (s: Session) => !!s && (s.role === 'LECTURER' || s.role === 'ADMIN');
+export const canCreateResource = (s: Session) =>
+  !!s && (s.role === 'LECTURER' || s.role === 'MODERATOR' || s.role === 'ADMIN');
 export const canCreateCourse = (s: Session) => !!s && (s.role === 'LECTURER' || s.role === 'ADMIN');
 
 /** Chỉ LECTURER + PREMIUM mới tạo bài thi (workflow §4, business flow §5.2). */
@@ -37,6 +42,18 @@ export const aiQuotaLimit = (s: Session) => (s && s.plan === 'PREMIUM' ? Infinit
 export const runQuotaLimit = (s: Session) => (s && s.plan === 'PREMIUM' ? PREMIUM_RUN_QUOTA_PER_DAY : FREE_RUN_QUOTA_PER_DAY);
 export const snippetLimit = (s: Session) => (s && s.plan === 'PREMIUM' ? PREMIUM_SNIPPET_LIMIT : FREE_SNIPPET_LIMIT);
 
-export const playgroundLimits = (s: Session) => (s && s.plan === 'PREMIUM'
-  ? { ramMb: 512, timeoutS: 5, label: 'Premium: 512 MB RAM / 5s' }
-  : { ramMb: 128, timeoutS: 2, label: 'Free: 128 MB RAM / 2s' });
+export const playgroundLimits = (s: Session) => {
+  const freeRamMb = Math.round(FREE_MEMORY_LIMIT_KB / 1024);
+  const premiumRamMb = Math.round(PREMIUM_MEMORY_LIMIT_KB / 1024);
+  return s && s.plan === 'PREMIUM'
+    ? {
+        ramMb: premiumRamMb,
+        timeoutS: PREMIUM_CPU_LIMIT_S,
+        label: `Premium: ${premiumRamMb} MB RAM / ${PREMIUM_CPU_LIMIT_S}s`,
+      }
+    : {
+        ramMb: freeRamMb,
+        timeoutS: FREE_CPU_LIMIT_S,
+        label: `Free: ${freeRamMb} MB RAM / ${FREE_CPU_LIMIT_S}s`,
+      };
+};

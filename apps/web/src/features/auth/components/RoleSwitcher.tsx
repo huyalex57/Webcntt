@@ -4,6 +4,9 @@ import { FEATURE_FLAGS } from '../../../lib/features';
 import { Select } from '../../../components/ui/Select';
 
 export function RoleSwitcher() {
+  const envFlag = import.meta.env.VITE_DEMO_ROLE_SWITCHER;
+  const enabled = envFlag !== undefined ? envFlag === 'true' : import.meta.env.DEV;
+
   const { user, demoKey, switchDemo } = useAuth();
 
   const visibleIdentities = useMemo(
@@ -25,6 +28,10 @@ export function RoleSwitcher() {
     );
     return matched?.key ?? 'guest';
   }, [user, demoKey, visibleIdentities]);
+
+  if (!enabled) {
+    return null;
+  }
 
   return (
     <div className="flex items-center gap-1.5 text-xs text-slate-500">

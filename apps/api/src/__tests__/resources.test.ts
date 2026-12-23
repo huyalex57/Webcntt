@@ -7,8 +7,10 @@ import { redis } from '../config/redis.js';
 
 describe('Resources Module Integration Tests (Issue #34)', () => {
   let studentToken: string;
+  let lecturerToken: string;
   let modToken: string;
   const createdResourceIds: string[] = [];
+  const createdReportIds: string[] = [];
 
   beforeAll(async () => {
     const studentRes = await request(app)
@@ -16,6 +18,12 @@ describe('Resources Module Integration Tests (Issue #34)', () => {
       .send({ email: 'huy.nd@edu.vn', password: 'password123' });
     expect(studentRes.status).toBe(200);
     studentToken = studentRes.body.data.accessToken;
+
+    const lecturerRes = await request(app)
+      .post('/api/v1/auth/login')
+      .send({ email: 'tuan.tm@hust.edu.vn', password: 'password123' });
+    expect(lecturerRes.status).toBe(200);
+    lecturerToken = lecturerRes.body.data.accessToken;
 
     const modRes = await request(app)
       .post('/api/v1/auth/login')
@@ -25,6 +33,14 @@ describe('Resources Module Integration Tests (Issue #34)', () => {
   });
 
   afterAll(async () => {
+    if (createdReportIds.length > 0) {
+      await prisma.auditLog.deleteMany({
+        where: { resource: 'Report', resourceId: { in: createdReportIds } },
+      });
+      await prisma.report.deleteMany({
+        where: { id: { in: createdReportIds } },
+      });
+    }
     if (createdResourceIds.length > 0) {
       await prisma.resource.deleteMany({
         where: { id: { in: createdResourceIds } },
@@ -74,11 +90,36 @@ describe('Resources Module Integration Tests (Issue #34)', () => {
     expect(dlGuest.status).toBe(401);
   });
 
-  it('Presigned Upload S3 kiểm tra MIME/size, upload trực tiếp lên S3, chống trùng lặp và quy trình duyệt Moderator + AuditLog', async () => {
+  it('Chặn STUDENT đăng tải tài liệu (403) và Presigned Upload S3 + quy trình duyệt Moderator + AuditLog', async () => {
+    // 0. Student bị chặn không được presign-upload hay tạo tài liệu
+    const studentPresign = await request(app)
+      .post('/api/v1/resources/presign-upload')
+      .set('Authorization', `Bearer ${studentToken}`)
+      .send({
+        fileName: 'blocked.pdf',
+        contentType: 'application/pdf',
+        fileSize: 1024,
+      });
+    expect(studentPresign.status).toBe(403);
+    expect(studentPresign.body.error.code).toBe('FORBIDDEN_ROLE');
+
+    const studentCreate = await request(app)
+      .post('/api/v1/resources')
+      .set('Authorization', `Bearer ${studentToken}`)
+      .send({
+        title: 'Sinh viên không được tự xuất bản tài liệu',
+        description: 'Kiểm tra chặn POST /api/v1/resources đối với role STUDENT.',
+        topic: 'CTDL',
+        type: 'SLIDE',
+        url: 'https://example.edu.vn/blocked-student.pdf',
+      });
+    expect(studentCreate.status).toBe(403);
+    expect(studentCreate.body.error.code).toBe('FORBIDDEN_ROLE');
+
     // 1. Reject invalid MIME
     const badMime = await request(app)
       .post('/api/v1/resources/presign-upload')
-      .set('Authorization', `Bearer ${studentToken}`)
+      .set('Authorization', `Bearer ${lecturerToken}`)
       .send({
         fileName: 'malware.exe',
         contentType: 'application/x-msdownload',
@@ -89,7 +130,7 @@ describe('Resources Module Integration Tests (Issue #34)', () => {
     // 2. Reject oversized file (>50MB)
     const tooBig = await request(app)
       .post('/api/v1/resources/presign-upload')
-      .set('Authorization', `Bearer ${studentToken}`)
+      .set('Authorization', `Bearer ${lecturerToken}`)
       .send({
         fileName: 'huge.pdf',
         contentType: 'application/pdf',
@@ -103,7 +144,7 @@ describe('Resources Module Integration Tests (Issue #34)', () => {
 
     const presignRes = await request(app)
       .post('/api/v1/resources/presign-upload')
-      .set('Authorization', `Bearer ${studentToken}`)
+      .set('Authorization', `Bearer ${lecturerToken}`)
       .send({
         fileName: 'de-thi-ctdl-test.pdf',
         contentType: 'application/pdf',
@@ -128,7 +169,7 @@ describe('Resources Module Integration Tests (Issue #34)', () => {
     // 4. Create resource metadata -> PENDING
     const createRes = await request(app)
       .post('/api/v1/resources')
-      .set('Authorization', `Bearer ${studentToken}`)
+      .set('Authorization', `Bearer ${lecturerToken}`)
       .send({
         title: `Đề thi thử CTDL tích hợp S3 ${Date.now()}`,
         description: 'Tài liệu kiểm thử quy trình presigned upload S3 và kiểm duyệt Moderator.',
@@ -150,7 +191,7 @@ describe('Resources Module Integration Tests (Issue #34)', () => {
     // 5. Duplicate SHA-256 hash rejected with 409
     const dupRes = await request(app)
       .post('/api/v1/resources')
-      .set('Authorization', `Bearer ${studentToken}`)
+      .set('Authorization', `Bearer ${lecturerToken}`)
       .send({
         title: 'Bản sao trùng lặp hash',
         description: 'Kiểm tra chống trùng lặp tài liệu theo file hash SHA-256.',
@@ -213,7 +254,7 @@ describe('Resources Module Integration Tests (Issue #34)', () => {
     const uniqueUrl = `https://example.edu.vn/docs/test-${Date.now()}.pdf`;
     const createRes = await request(app)
       .post('/api/v1/resources')
-      .set('Authorization', `Bearer ${studentToken}`)
+      .set('Authorization', `Bearer ${lecturerToken}`)
       .send({
         title: `Tài liệu chờ từ chối ${Date.now()}`,
         description: 'Tài liệu kiểm thử quy trình reject của Moderator với lý do rõ ràng.',
@@ -229,7 +270,7 @@ describe('Resources Module Integration Tests (Issue #34)', () => {
     // Duplicate URL check
     const dupUrl = await request(app)
       .post('/api/v1/resources')
-      .set('Authorization', `Bearer ${studentToken}`)
+      .set('Authorization', `Bearer ${lecturerToken}`)
       .send({
         title: 'Tài liệu trùng URL',
         description: 'Kiểm tra chuẩn hoá URL chống trùng lặp.',
@@ -273,15 +314,16 @@ describe('Resources Module Integration Tests (Issue #34)', () => {
       .send({ content: 'Cảm ơn đóng góp của bạn!', parentId: revRes.body.data.id });
     expect(replyRes.status).toBe(201);
 
-    // Report & resolve
+    // Report & resolve (on resource owned by LECTURER so MODERATOR has no conflict of interest)
     const reportRes = await request(app)
-      .post('/api/v1/resources/res-ctdl-120/report')
+      .post('/api/v1/resources/res-ai-rag-source/report')
       .set('Authorization', `Bearer ${studentToken}`)
       .send({
         reason: 'SAI_LECH',
         detail: 'Kiểm thử gửi báo cáo vi phạm cho hệ thống kiểm duyệt.',
       });
     expect(reportRes.status).toBe(201);
+    createdReportIds.push(reportRes.body.data.id);
 
     const resolveRes = await request(app)
       .patch(`/api/v1/admin/resources/reports/${reportRes.body.data.id}/resolve`)

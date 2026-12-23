@@ -3,6 +3,9 @@ import { z } from 'zod';
 export const LanguageSchema = z.enum(['cpp', 'python', 'java', 'c', 'go']);
 export type CodeLanguage = z.infer<typeof LanguageSchema>;
 
+/** Ngôn ngữ đang mở chạy trực tiếp trên Code Playground Sandbox. */
+export const ACTIVE_PLAYGROUND_LANGUAGES = ['c', 'cpp', 'python'] as const satisfies readonly CodeLanguage[];
+
 export const LANGUAGE_LABELS: Record<CodeLanguage, string> = {
   cpp: 'C++ (GCC 13.2)',
   python: 'Python 3.12',

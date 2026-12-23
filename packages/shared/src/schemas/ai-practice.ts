@@ -157,3 +157,26 @@ export const SubmitPracticeAttemptResponseSchema = z.object({
   updatedSkillProfiles: z.array(SkillProfileSchema),
 });
 export type SubmitPracticeAttemptResponse = z.infer<typeof SubmitPracticeAttemptResponseSchema>;
+
+export const StartTopicPracticeSetRequestSchema = z.object({
+  topic: TopicSchema,
+  level: LevelSchema.optional(),
+  type: QuestionTypeSchema.optional(),
+  count: z.coerce.number().int().min(1).max(30).default(10),
+});
+export type StartTopicPracticeSetRequest = z.infer<typeof StartTopicPracticeSetRequestSchema>;
+
+export interface PracticeQuotaSnapshot {
+  feature: 'practice_questions';
+  plan: 'FREE' | 'PREMIUM';
+  used: number;
+  limit: number;
+  remaining: number;
+  isUnlimited: boolean;
+}
+
+export interface StartTopicPracticeSetResponse {
+  questions: PracticeQuestionItem[];
+  widened: boolean;
+  quota: PracticeQuotaSnapshot;
+}

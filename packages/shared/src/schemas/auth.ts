@@ -9,12 +9,16 @@ export type PlanTier = z.infer<typeof PlanTierSchema>;
 /** GUEST không phải role DB — chỉ là trạng thái chưa đăng nhập. */
 export type GuestOrRole = 'GUEST' | Role;
 
+export const UserStatusSchema = z.enum(['ACTIVE', 'LOCKED']);
+export type UserStatus = z.infer<typeof UserStatusSchema>;
+
 export const UserSchema = z.object({
   id: z.string(),
   email: z.string().email(),
   displayName: z.string().min(1),
   role: RoleSchema,
   plan: PlanTierSchema,
+  status: UserStatusSchema.optional(),
   studentId: z.string().optional(),
   university: z.string().optional(),
   major: z.string().optional(),

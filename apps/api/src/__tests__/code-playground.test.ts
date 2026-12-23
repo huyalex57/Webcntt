@@ -54,14 +54,26 @@ describe('Code Playground & Judge0 Integration Tests (Issue #36)', () => {
     redis.disconnect();
   });
 
-  it('GET /api/v1/code/languages trả về danh sách 5 ngôn ngữ hỗ trợ kèm judge0Id và starterCode', async () => {
+  it('GET /api/v1/code/languages trả về danh sách ngôn ngữ hỗ trợ (ẩn java và go) kèm judge0Id và starterCode', async () => {
     const res = await request(app).get('/api/v1/code/languages');
     expect(res.status).toBe(200);
     const slugs = res.body.data.map((l: any) => l.slug);
-    expect(slugs).toEqual(expect.arrayContaining(['c', 'cpp', 'python', 'java', 'go']));
+    expect(slugs).toEqual(expect.arrayContaining(['c', 'cpp', 'python']));
+    expect(slugs).not.toContain('java');
+    expect(slugs).not.toContain('go');
     const cpp = res.body.data.find((l: any) => l.slug === 'cpp');
     expect(cpp.judge0Id).toBe(54);
     expect(cpp.starterCode).toContain('quickSort');
+
+    // Hidden languages (java, go) must be rejected when submitted directly
+    for (const hiddenLang of ['java', 'go']) {
+      const blocked = await request(app)
+        .post('/api/v1/code/run')
+        .set('Authorization', `Bearer ${freeStudentToken}`)
+        .send({ language: hiddenLang, code: 'placeholder', stdin: '' });
+      expect(blocked.status).toBe(400);
+      expect(blocked.body.error.code).toBe('UNSUPPORTED_LANGUAGE');
+    }
   });
 
   it('GET /api/v1/code/quota trả về đúng hạn mức tài nguyên FREE vs PREMIUM', async () => {
@@ -220,8 +232,8 @@ describe('Code Playground & Judge0 Integration Tests (Issue #36)', () => {
       .post('/api/v1/code/run')
       .set('Authorization', `Bearer ${premiumStudentToken}`)
       .send({
-        language: 'java',
-        code: 'public class Main { public static void main(String[] a) { System.out.println("Hi"); } }',
+        language: 'cpp',
+        code: '#include <iostream>\nint main() { std::cout << "Hi"; return 0; }',
         stdin: 'A'.repeat(100_000), // >64KB allowed for PREMIUM
       });
     expect(premRes.status).toBe(200);

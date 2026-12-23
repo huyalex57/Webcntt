@@ -2,8 +2,11 @@ import type {
   Level,
   PracticeAttemptSummary,
   PracticeQuestionItem,
+  PracticeQuotaSnapshot,
   QuestionType,
   SkillProfile,
+  StartTopicPracticeSetRequest,
+  StartTopicPracticeSetResponse,
   SubmitPracticeAttemptRequest,
   SubmitPracticeAttemptResponse,
   Topic,
@@ -37,6 +40,19 @@ function generateIdempotencyUuid(): string {
 // ==========================================
 // Core Practice Bank & Attempts API (/api/v1/practice/*)
 // ==========================================
+
+export async function fetchPracticeQuota(): Promise<PracticeQuotaSnapshot> {
+  return apiClient<PracticeQuotaSnapshot>('/practice/quota');
+}
+
+export async function startTopicPracticeSet(
+  payload: StartTopicPracticeSetRequest
+): Promise<StartTopicPracticeSetResponse> {
+  return apiClient<StartTopicPracticeSetResponse>('/practice/topic-set', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
 
 export async function fetchPracticeQuestions(params: {
   topic?: Topic;

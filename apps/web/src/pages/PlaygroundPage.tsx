@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
+  ACTIVE_PLAYGROUND_LANGUAGES,
   LANGUAGE_EXT,
   LANGUAGE_LABELS,
   type CodeLanguage,
@@ -244,10 +245,18 @@ export default function PlaygroundPage() {
     setResult(null);
   };
 
+  const activeLanguages = useMemo(
+    () =>
+      languages.filter((l) =>
+        (ACTIVE_PLAYGROUND_LANGUAGES as readonly CodeLanguage[]).includes(l.slug)
+      ),
+    [languages]
+  );
+
   const languageOptions =
-    languages.length > 0
-      ? languages.map((l) => ({ slug: l.slug, label: l.name }))
-      : (Object.keys(LANGUAGE_LABELS) as CodeLanguage[]).map((slug) => ({
+    activeLanguages.length > 0
+      ? activeLanguages.map((l) => ({ slug: l.slug, label: l.name }))
+      : ACTIVE_PLAYGROUND_LANGUAGES.map((slug) => ({
           slug,
           label: LANGUAGE_LABELS[slug],
         }));
@@ -256,7 +265,7 @@ export default function PlaygroundPage() {
     <div>
       <PageHeader
         title="Code Playground (Monaco Editor & Judge0)"
-        subtitle="Môi trường chạy code C, C++, Python, Java, Go trong sandbox Judge0 cô lập (No Net · Read-Only FS · CPU/RAM limits). Hỗ trợ Ctrl+Enter."
+        subtitle="Môi trường chạy code C, C++, Python trong sandbox Judge0 cô lập (No Net · Read-Only FS · CPU/RAM limits). Hỗ trợ Ctrl+Enter."
         actions={
           <Badge color="navy">
             {user?.plan === 'PREMIUM' ? 'Premium' : 'Free'}: {ramMb} MB RAM / {cpuLimitS}s
