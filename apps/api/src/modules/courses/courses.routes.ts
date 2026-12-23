@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import {
   CourseRatingBodySchema,
+  CreateAdminCourseBodySchema,
   CreateCourseBodySchema,
   CreateLessonBodySchema,
   CreateSectionBodySchema,
@@ -27,6 +28,13 @@ export const coursesRouter = Router();
 
 coursesRouter.get('/', optionalAuth, coursesController.listCoursesHandler);
 coursesRouter.get('/:id', optionalAuth, coursesController.getCourseHandler);
+coursesRouter.post(
+  '/',
+  requireAuth,
+  requireRole('ADMIN'),
+  validateBody(CreateAdminCourseBodySchema),
+  coursesController.createAdminCourseHandler
+);
 coursesRouter.get(
   '/:id/lessons/:lessonId/access',
   optionalAuth,

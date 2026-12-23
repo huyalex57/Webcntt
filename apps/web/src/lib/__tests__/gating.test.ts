@@ -11,6 +11,7 @@ import {
   examCreateBlockReason,
   isAdmin,
   aiQuotaLimit,
+  playgroundLimits,
   runQuotaLimit,
   snippetLimit,
   type Session,
@@ -39,9 +40,11 @@ describe('Feature Gating & Permissions (gating.ts)', () => {
     expect(canJoinExam(studentFree)).toBe(true);
   });
 
-  it('restricts resource and course creation to LECTURER or ADMIN', () => {
+  it('restricts resource and course creation away from GUEST and STUDENT', () => {
     expect(canCreateResource(guest)).toBe(false);
+    expect(canCreateResource(studentFree)).toBe(false);
     expect(canCreateResource(studentPremium)).toBe(false);
+    expect(canCreateResource(moderator)).toBe(true);
     expect(canCreateResource(lecturerFree)).toBe(true);
     expect(canCreateResource(admin)).toBe(true);
 
@@ -83,5 +86,8 @@ describe('Feature Gating & Permissions (gating.ts)', () => {
 
     expect(snippetLimit(studentFree)).toBe(3);
     expect(snippetLimit(studentPremium)).toBe(50);
+
+    expect(playgroundLimits(studentFree).ramMb).toBe(128);
+    expect(playgroundLimits(studentPremium).ramMb).toBe(512);
   });
 });

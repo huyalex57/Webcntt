@@ -1,5 +1,5 @@
 import argon2 from 'argon2';
-import { Role, PlanTier, SubscriptionStatus } from '@prisma/client';
+import { Role, PlanTier, SubscriptionStatus, UserStatus } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import {
   generateAccessToken,
@@ -15,6 +15,47 @@ import {
   ChangePasswordInput,
   UpdateProfileInput,
 } from '@devstudy/shared';
+
+function serializeAuthUser(
+  user: {
+    id: string;
+    email: string;
+    displayName: string;
+    role: Role;
+    status: UserStatus;
+    emailVerified: boolean;
+    profile?: {
+      studentId: string | null;
+      university: string | null;
+      major: string | null;
+    } | null;
+  },
+  plan: PlanTier
+) {
+  return {
+    id: user.id,
+    email: user.email,
+    displayName: user.displayName,
+    role: user.role,
+    plan,
+    status: user.status,
+    studentId: user.profile?.studentId || undefined,
+    university: user.profile?.university || undefined,
+    major: user.profile?.major || undefined,
+    emailVerified: user.emailVerified,
+  };
+}
+
+function assertAccountNotLocked(user: { status: UserStatus; lockReason: string | null }) {
+  if (user.status === UserStatus.LOCKED) {
+    const reasonSuffix = user.lockReason ? `: ${user.lockReason}` : '. Vui lòng liên hệ quản trị viên.';
+    throw {
+      status: 403,
+      message: `Tài khoản đã bị khoá${reasonSuffix}`,
+      code: 'ACCOUNT_LOCKED',
+    };
+  }
+}
 
 export class AuthService {
   static async register(input: RegisterInput) {
@@ -70,17 +111,7 @@ export class AuthService {
     });
 
     return {
-      user: {
-        id: user.id,
-        email: user.email,
-        displayName: user.displayName,
-        role: user.role,
-        plan: user.subscription?.tier || PlanTier.FREE,
-        studentId: user.profile?.studentId || undefined,
-        university: user.profile?.university || undefined,
-        major: user.profile?.major || undefined,
-        emailVerified: user.emailVerified,
-      },
+      user: serializeAuthUser(user, user.subscription?.tier || PlanTier.FREE),
       accessToken,
       refreshToken: refreshData.token,
     };
@@ -104,6 +135,8 @@ export class AuthService {
       throw { status: 401, message: 'Email hoặc mật khẩu không chính xác', code: 'INVALID_CREDENTIALS' };
     }
 
+    assertAccountNotLocked(user);
+
     const effectiveSub = await resolveEffectiveSubscription(user.id);
     const plan = effectiveSub.effectiveTier;
 
@@ -123,17 +156,7 @@ export class AuthService {
     });
 
     return {
-      user: {
-        id: user.id,
-        email: user.email,
-        displayName: user.displayName,
-        role: user.role,
-        plan,
-        studentId: user.profile?.studentId || undefined,
-        university: user.profile?.university || undefined,
-        major: user.profile?.major || undefined,
-        emailVerified: user.emailVerified,
-      },
+      user: serializeAuthUser(user, plan),
       accessToken,
       refreshToken: refreshData.token,
     };
@@ -180,6 +203,9 @@ export class AuthService {
       throw { status: 401, message: 'Refresh token đã hết hạn', code: 'REFRESH_TOKEN_EXPIRED' };
     }
 
+    const user = existing.user;
+    assertAccountNotLocked(user);
+
     // Đánh dấu token cũ là revoked
     await prisma.refreshToken.update({
       where: { id: existing.id },
@@ -196,7 +222,6 @@ export class AuthService {
       },
     });
 
-    const user = existing.user;
     const effectiveSub = await resolveEffectiveSubscription(user.id);
     const plan = effectiveSub.effectiveTier;
 
@@ -209,17 +234,7 @@ export class AuthService {
     return {
       accessToken,
       refreshToken: newRefresh.token,
-      user: {
-        id: user.id,
-        email: user.email,
-        displayName: user.displayName,
-        role: user.role,
-        plan,
-        studentId: user.profile?.studentId || undefined,
-        university: user.profile?.university || undefined,
-        major: user.profile?.major || undefined,
-        emailVerified: user.emailVerified,
-      },
+      user: serializeAuthUser(user, plan),
     };
   }
 
@@ -299,17 +314,7 @@ export class AuthService {
 
     const effectiveSub = await resolveEffectiveSubscription(user.id);
 
-    return {
-      id: user.id,
-      email: user.email,
-      displayName: user.displayName,
-      role: user.role,
-      plan: effectiveSub.effectiveTier,
-      studentId: user.profile?.studentId || undefined,
-      university: user.profile?.university || undefined,
-      major: user.profile?.major || undefined,
-      emailVerified: user.emailVerified,
-    };
+    return serializeAuthUser(user, effectiveSub.effectiveTier);
   }
 
   static async updateProfile(userId: string, input: UpdateProfileInput) {
@@ -340,16 +345,6 @@ export class AuthService {
 
     const effectiveSub = await resolveEffectiveSubscription(updated.id);
 
-    return {
-      id: updated.id,
-      email: updated.email,
-      displayName: updated.displayName,
-      role: updated.role,
-      plan: effectiveSub.effectiveTier,
-      studentId: updated.profile?.studentId || undefined,
-      university: updated.profile?.university || undefined,
-      major: updated.profile?.major || undefined,
-      emailVerified: updated.emailVerified,
-    };
+    return serializeAuthUser(updated, effectiveSub.effectiveTier);
   }
 }

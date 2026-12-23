@@ -14,6 +14,11 @@ enum Role {
   ADMIN
 }
 
+enum UserStatus {
+  ACTIVE
+  LOCKED
+}
+
 enum PlanTier {
   FREE
   PREMIUM
@@ -29,6 +34,7 @@ enum ResourceStatus {
   PENDING
   PUBLISHED
   REJECTED
+  HIDDEN
 }
 
 enum ResourceType {
@@ -131,16 +137,18 @@ enum PaymentStatus {
   FAILED
   REFUNDED
 }
-
 model User {
-  id            String    @id @default(cuid())
-  email         String    @unique
+  id            String     @id @default(cuid())
+  email         String     @unique
   passwordHash  String
   displayName   String
-  role          Role      @default(STUDENT)
-  emailVerified Boolean   @default(false)
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  role          Role       @default(STUDENT)
+  status        UserStatus @default(ACTIVE)
+  lockedAt      DateTime?
+  lockReason    String?
+  emailVerified Boolean    @default(false)
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
 
   profile           Profile?
   subscription      Subscription?
@@ -154,13 +162,21 @@ model User {
   resourceReviews   ResourceReview[]
   codeSnippets      CodeSnippet[]
   runLogs           RunLog[]
-  instructedCourses Course[]         @relation("CourseInstructor")
-  reviewedCourses   Course[]         @relation("CourseReviewer")
+  instructedCourses Course[]           @relation("CourseInstructor")
+  reviewedCourses   Course[]           @relation("CourseReviewer")
   enrollments       Enrollment[]
   lessonProgress    LessonProgress[]
   courseRatings     CourseRating[]
   certificates      Certificate[]
   orders            Order[]
+  learningPaths     LearningPath[]
+  skillProfiles     SkillProfile[]
+  aiUsages          AiUsage[]
+  milestoneAttempts MilestoneAttempt[]
+  authoredQuestions Question[]         @relation("QuestionAuthor")
+  practiceAttempts  PracticeAttempt[]
+  practiceAnswers   PracticeAnswer[]
+  chatConversations ChatConversation[]
 
   @@map("users")
 }
@@ -440,14 +456,15 @@ model Course {
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
 
-  instructor   User             @relation("CourseInstructor", fields: [instructorId], references: [id], onDelete: Cascade)
-  reviewedBy   User?            @relation("CourseReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
-  sections     Section[]
-  enrollments  Enrollment[]
-  ratings      CourseRating[]
-  certificates Certificate[]
-  orderItems   OrderItem[]
-  progresses   LessonProgress[]
+  instructor    User             @relation("CourseInstructor", fields: [instructorId], references: [id], onDelete: Cascade)
+  reviewedBy    User?            @relation("CourseReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  sections      Section[]
+  enrollments   Enrollment[]
+  ratings       CourseRating[]
+  certificates  Certificate[]
+  orderItems    OrderItem[]
+  progresses    LessonProgress[]
+  learningPaths LearningPath[]
 
   @@index([status, createdAt])
   @@index([category])
@@ -570,6 +587,227 @@ model Certificate {
   @@map("certificates")
 }
 
+model SkillProfile {
+  id        String   @id @default(cuid())
+  userId    String
+  topic     String
+  accuracy  Int      @default(0)
+  answered  Int      @default(0)
+  weak      Boolean  @default(false)
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, topic])
+  @@index([userId])
+  @@map("skill_profiles")
+}
+
+enum MilestoneStatus {
+  LOCKED
+  IN_PROGRESS
+  NEEDS_REVIEW
+  COMPLETED
+}
+
+model LearningPath {
+  id              String   @id @default(cuid())
+  userId          String
+  courseId        String
+  targetGoal      String
+  currentLevel    String   @default("TRUNG_BINH")
+  hoursPerWeek    Int      @default(6)
+  aiSummary       String
+  modelName       String   @default("gemini-4-hydrogen-medium")
+  progressPercent Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course     Course      @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  milestones Milestone[]
+
+  @@index([userId, courseId])
+  @@map("learning_paths")
+}
+
+model Milestone {
+  id             String          @id @default(cuid())
+  learningPathId String
+  orderIndex     Int
+  title          String
+  description    String
+  estimatedHours Int             @default(5)
+  passingScore   Int             @default(70)
+  status         MilestoneStatus @default(LOCKED)
+  lessonIds      String[]
+  quizJson       Json
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  learningPath LearningPath          @relation(fields: [learningPathId], references: [id], onDelete: Cascade)
+  attempts     MilestoneAttempt[]
+  remediations MilestoneRemediation[]
+
+  @@index([learningPathId, orderIndex])
+  @@map("milestones")
+}
+
+model MilestoneAttempt {
+  id            String   @id @default(cuid())
+  milestoneId   String
+  userId        String
+  score         Int
+  passed        Boolean
+  answersJson   Json
+  wrongConcepts String[]
+  createdAt     DateTime @default(now())
+
+  milestone    Milestone              @relation(fields: [milestoneId], references: [id], onDelete: Cascade)
+  user         User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  remediations MilestoneRemediation[]
+
+  @@index([milestoneId, userId])
+  @@map("milestone_attempts")
+}
+
+model MilestoneRemediation {
+  id                     String   @id @default(cuid())
+  milestoneId            String
+  attemptId              String?
+  weaknessAnalysis       String
+  recommendedLessonsJson Json
+  remedialQuestionsJson  Json
+  resolved               Boolean  @default(false)
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  milestone Milestone         @relation(fields: [milestoneId], references: [id], onDelete: Cascade)
+  attempt   MilestoneAttempt? @relation(fields: [attemptId], references: [id], onDelete: SetNull)
+
+  @@index([milestoneId, resolved])
+  @@map("milestone_remediations")
+}
+
+model AiUsage {
+  id               String   @id @default(cuid())
+  userId           String
+  feature          String
+  modelName        String   @default("gemini-4-hydrogen-medium")
+  promptTokens     Int      @default(0)
+  completionTokens Int      @default(0)
+  latencyMs        Int      @default(0)
+  createdAt        DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, feature])
+  @@index([createdAt])
+  @@map("ai_usages")
+}
+
+// ==========================================
+// Phase 0 - Core Question Bank & Practice Attempts
+// ==========================================
+
+enum QuestionType {
+  MCQ
+  TRUE_FALSE
+  FILL_BLANK
+  READ_CODE
+  DEBUG
+}
+
+enum QuestionLevel {
+  CO_BAN
+  TRUNG_BINH
+  NANG_CAO
+}
+
+enum QuestionDifficulty {
+  EASY
+  MEDIUM
+  HARD
+}
+
+enum QuestionStatus {
+  DRAFT
+  APPROVED
+  ARCHIVED
+}
+
+model Question {
+  id               String             @id @default(cuid())
+  topic            ResourceTopic
+  level            QuestionLevel      @default(TRUNG_BINH)
+  type             QuestionType       @default(MCQ)
+  difficulty       QuestionDifficulty @default(MEDIUM)
+  prompt           String
+  code             String?
+  options          Json
+  correctIndex     Int
+  explanation      String
+  tags             String[]           @default([])
+  status           QuestionStatus     @default(DRAFT)
+  estimatedTimeSec Int                @default(45)
+  authorId         String?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  author  User?            @relation("QuestionAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  answers PracticeAnswer[]
+
+  @@index([status, topic, difficulty])
+  @@index([topic, level, type])
+  @@index([tags], type: Gin)
+  @@map("questions")
+}
+
+model PracticeAttempt {
+  id             String         @id @default(cuid())
+  userId         String
+  practiceSetId  String?
+  topic          ResourceTopic?
+  totalQuestions Int
+  correctCount   Int
+  score          Int
+  durationMs     Int            @default(0)
+  startedAt      DateTime?
+  submittedAt    DateTime       @default(now())
+  createdAt      DateTime       @default(now())
+
+  user    User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  answers PracticeAnswer[]
+
+  @@index([userId, submittedAt])
+  @@index([userId, topic])
+  @@index([practiceSetId])
+  @@map("practice_attempts")
+}
+
+model PracticeAnswer {
+  id            String             @id @default(cuid())
+  attemptId     String
+  userId        String
+  questionId    String
+  topic         ResourceTopic
+  difficulty    QuestionDifficulty
+  selectedIndex Int?
+  isCorrect     Boolean
+  timeSpentMs   Int                @default(0)
+  answeredAt    DateTime           @default(now())
+
+  attempt  PracticeAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  user     User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  question Question        @relation(fields: [questionId], references: [id], onDelete: Restrict)
+
+  @@unique([attemptId, questionId])
+  @@index([userId, answeredAt])
+  @@index([userId, topic, answeredAt])
+  @@index([questionId])
+  @@map("practice_answers")
+}
+
 // ==========================================
 // Phase 2B - Module Payments & Orders (Epic #53)
 // ==========================================
@@ -673,4 +911,47 @@ model WebhookEvent {
 
   @@index([orderId])
   @@map("webhook_events")
+}
+
+// ==========================================
+// Gemini AI Chatbot Module
+// ==========================================
+
+enum ChatMessageRole {
+  USER
+  ASSISTANT
+}
+
+model ChatConversation {
+  id                String   @id @default(cuid())
+  userId            String
+  title             String
+  contextPath       String?
+  lastInteractionId String?
+  lastMessageAt     DateTime @default(now())
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages ChatMessage[]
+
+  @@index([userId, lastMessageAt])
+  @@map("chat_conversations")
+}
+
+model ChatMessage {
+  id               String          @id @default(cuid())
+  conversationId   String
+  role             ChatMessageRole
+  content          String
+  modelName        String?
+  promptTokens     Int             @default(0)
+  completionTokens Int             @default(0)
+  latencyMs        Int             @default(0)
+  createdAt        DateTime        @default(now())
+
+  conversation ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+  @@map("chat_messages")
 }

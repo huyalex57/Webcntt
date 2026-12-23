@@ -322,6 +322,25 @@ export const useApproveResource = () => {
   });
 };
 
+export const useHideResource = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, reason }: { id: string; reason: string }) => {
+      return apiClient<Resource>(`/admin/resources/${id}/hide`, {
+        method: 'PATCH',
+        body: JSON.stringify({ reason }),
+      });
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin-resources'] });
+      qc.invalidateQueries({ queryKey: ['admin-reports'] });
+      qc.invalidateQueries({ queryKey: ['admin-stats'] });
+      qc.invalidateQueries({ queryKey: ['resources'] });
+      qc.invalidateQueries({ queryKey: ['resources-paginated'] });
+    },
+  });
+};
+
 export const useRejectResource = () => {
   const qc = useQueryClient();
   return useMutation({
@@ -352,14 +371,25 @@ export const useAdminReports = (enabled = true) =>
 export const useResolveReport = () => {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (reportId: string) => {
-      return apiClient(`/admin/resources/reports/${reportId}/resolve`, {
+    mutationFn: async (input: {
+      reportId: string;
+      decision?: 'VIOLATION' | 'NO_VIOLATION';
+      note?: string;
+    }) => {
+      return apiClient(`/admin/resources/reports/${input.reportId}/resolve`, {
         method: 'PATCH',
+        body: JSON.stringify({
+          decision: input.decision,
+          note: input.note,
+        }),
       });
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['admin-reports'] });
+      qc.invalidateQueries({ queryKey: ['admin-resources'] });
       qc.invalidateQueries({ queryKey: ['admin-stats'] });
+      qc.invalidateQueries({ queryKey: ['resources'] });
+      qc.invalidateQueries({ queryKey: ['resources-paginated'] });
     },
   });
 };

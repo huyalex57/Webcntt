@@ -47,19 +47,33 @@ describe('Code Playground & Judge0 Integration Tests (Issue #36)', () => {
 
   afterAll(async () => {
     globalThis.fetch = originalFetch;
-    await prisma.user.deleteMany({ where: { id: freeStudentId } });
+    if (freeStudentId) {
+      await prisma.user.deleteMany({ where: { id: freeStudentId } });
+    }
     await prisma.$disconnect();
     redis.disconnect();
   });
 
-  it('GET /api/v1/code/languages trả về danh sách 5 ngôn ngữ hỗ trợ kèm judge0Id và starterCode', async () => {
+  it('GET /api/v1/code/languages trả về danh sách ngôn ngữ hỗ trợ (ẩn java và go) kèm judge0Id và starterCode', async () => {
     const res = await request(app).get('/api/v1/code/languages');
     expect(res.status).toBe(200);
     const slugs = res.body.data.map((l: any) => l.slug);
-    expect(slugs).toEqual(expect.arrayContaining(['c', 'cpp', 'python', 'java', 'go']));
+    expect(slugs).toEqual(expect.arrayContaining(['c', 'cpp', 'python']));
+    expect(slugs).not.toContain('java');
+    expect(slugs).not.toContain('go');
     const cpp = res.body.data.find((l: any) => l.slug === 'cpp');
     expect(cpp.judge0Id).toBe(54);
     expect(cpp.starterCode).toContain('quickSort');
+
+    // Hidden languages (java, go) must be rejected when submitted directly
+    for (const hiddenLang of ['java', 'go']) {
+      const blocked = await request(app)
+        .post('/api/v1/code/run')
+        .set('Authorization', `Bearer ${freeStudentToken}`)
+        .send({ language: hiddenLang, code: 'placeholder', stdin: '' });
+      expect(blocked.status).toBe(400);
+      expect(blocked.body.error.code).toBe('UNSUPPORTED_LANGUAGE');
+    }
   });
 
   it('GET /api/v1/code/quota trả về đúng hạn mức tài nguyên FREE vs PREMIUM', async () => {
@@ -218,8 +232,8 @@ describe('Code Playground & Judge0 Integration Tests (Issue #36)', () => {
       .post('/api/v1/code/run')
       .set('Authorization', `Bearer ${premiumStudentToken}`)
       .send({
-        language: 'java',
-        code: 'public class Main { public static void main(String[] a) { System.out.println("Hi"); } }',
+        language: 'cpp',
+        code: '#include <iostream>\nint main() { std::cout << "Hi"; return 0; }',
         stdin: 'A'.repeat(100_000), // >64KB allowed for PREMIUM
       });
     expect(premRes.status).toBe(200);
@@ -242,6 +256,51 @@ describe('Code Playground & Judge0 Integration Tests (Issue #36)', () => {
     // 7. Verify RunLogs saved in DB
     const runLogsCount = await prisma.runLog.count({ where: { userId: freeStudentId } });
     expect(runLogsCount).toBe(4);
+  });
+
+  it('Hoàn trả quota khi gặp lỗi trước/tại Judge0 (400 STDIN_TOO_LARGE, 502 SANDBOX_ERROR, 503 SANDBOX_UNAVAILABLE)', async () => {
+    const quotaBefore = await request(app)
+      .get('/api/v1/code/quota')
+      .set('Authorization', `Bearer ${freeStudentToken}`);
+    expect(quotaBefore.status).toBe(200);
+    const usedBefore = quotaBefore.body.data.used;
+
+    // 1. 400 STDIN_TOO_LARGE không làm tăng quota
+    const stdinErr = await request(app)
+      .post('/api/v1/code/run')
+      .set('Authorization', `Bearer ${freeStudentToken}`)
+      .send({
+        language: 'python',
+        code: 'print(1)',
+        stdin: 'A'.repeat(70_000),
+      });
+    expect(stdinErr.status).toBe(400);
+
+    // 2. 502 SANDBOX_ERROR từ Judge0 không làm tăng quota
+    globalThis.fetch = vi.fn(async () => new Response('Unprocessable Entity', { status: 422 })) as any;
+    const sandbox502 = await request(app)
+      .post('/api/v1/code/run')
+      .set('Authorization', `Bearer ${freeStudentToken}`)
+      .send({ language: 'python', code: 'print(1)', stdin: '' });
+    expect(sandbox502.status).toBe(502);
+    expect(sandbox502.body.error.code).toBe('SANDBOX_ERROR');
+
+    // 3. 503 SANDBOX_UNAVAILABLE (mất kết nối Judge0) không làm tăng quota
+    globalThis.fetch = vi.fn(async () => {
+      throw new Error('ECONNREFUSED');
+    }) as any;
+    const sandbox503 = await request(app)
+      .post('/api/v1/code/run')
+      .set('Authorization', `Bearer ${freeStudentToken}`)
+      .send({ language: 'python', code: 'print(1)', stdin: '' });
+    expect(sandbox503.status).toBe(503);
+    expect(sandbox503.body.error.code).toBe('SANDBOX_UNAVAILABLE');
+
+    const quotaAfter = await request(app)
+      .get('/api/v1/code/quota')
+      .set('Authorization', `Bearer ${freeStudentToken}`);
+    expect(quotaAfter.status).toBe(200);
+    expect(quotaAfter.body.data.used).toBe(usedBefore);
   });
 
   it('Tài khoản FREE chạy lần thứ 31 trong ngày bị chặn HTTP 429 QUOTA_EXCEEDED', async () => {

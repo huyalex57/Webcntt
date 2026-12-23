@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { createBrowserRouter, type RouteObject } from 'react-router-dom';
 import { AppLayout, PublicLayout } from '../components/layout';
+import { FEATURE_FLAGS } from '../lib/features';
 import { RequireAuth, RequirePlan, RequireRole } from './guards';
 
 const LoadingFallback = () => (
@@ -30,6 +31,7 @@ const ResetPasswordPage = lazy(() => import('../pages/ResetPasswordPage'));
 const ProfilePage = lazy(() => import('../pages/ProfilePage'));
 const CheckoutPage = lazy(() => import('../pages/CheckoutPage'));
 const CertificateVerifyPage = lazy(() => import('../pages/CertificateVerifyPage'));
+const ChatPage = lazy(() => import('../pages/ChatPage'));
 
 const routes: RouteObject[] = [
   {
@@ -181,45 +183,61 @@ const routes: RouteObject[] = [
       {
         path: '/playground',
         element: (
-          <RequireAuth>
-            <Suspense fallback={<LoadingFallback />}>
-              <PlaygroundPage />
-            </Suspense>
-          </RequireAuth>
-        ),
-      },
-      {
-        path: '/exams',
-        element: (
           <Suspense fallback={<LoadingFallback />}>
-            <ExamsPage />
+            <PlaygroundPage />
           </Suspense>
         ),
       },
       {
-        path: '/exams/new',
-        element: (
-          <RequireAuth>
-            <RequireRole allowed={['LECTURER', 'ADMIN']}>
-              <RequirePlan min="PREMIUM">
-                <Suspense fallback={<LoadingFallback />}>
-                  <ExamCreatePage />
-                </Suspense>
-              </RequirePlan>
-            </RequireRole>
-          </RequireAuth>
-        ),
-      },
-      {
-        path: '/exams/:id',
+        path: '/chat',
         element: (
           <RequireAuth>
             <Suspense fallback={<LoadingFallback />}>
-              <ExamDetailPage />
+              <ChatPage />
             </Suspense>
           </RequireAuth>
         ),
       },
+      ...(FEATURE_FLAGS.examsFlow
+        ? [
+            {
+              path: '/exams',
+              element: (
+                <Suspense fallback={<LoadingFallback />}>
+                  <ExamsPage />
+                </Suspense>
+              ),
+            },
+            ...(FEATURE_FLAGS.lecturerFlow
+              ? [
+                  {
+                    path: '/exams/new',
+                    element: (
+                      <RequireAuth>
+                        <RequireRole allowed={['LECTURER', 'ADMIN']}>
+                          <RequirePlan min="PREMIUM">
+                            <Suspense fallback={<LoadingFallback />}>
+                              <ExamCreatePage />
+                            </Suspense>
+                          </RequirePlan>
+                        </RequireRole>
+                      </RequireAuth>
+                    ),
+                  },
+                ]
+              : []),
+            {
+              path: '/exams/:id',
+              element: (
+                <RequireAuth>
+                  <Suspense fallback={<LoadingFallback />}>
+                    <ExamDetailPage />
+                  </Suspense>
+                </RequireAuth>
+              ),
+            },
+          ]
+        : []),
       {
         path: '/admin',
         element: (

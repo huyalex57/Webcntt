@@ -5,6 +5,7 @@ import type {
   Course,
   CourseRatingBody,
   CourseReviewItem,
+  CreateAdminCourseBody,
   CreateCourseBody,
   CreateLessonBody,
   CreateSectionBody,
@@ -20,6 +21,7 @@ import type {
 import { apiClient, apiClientWithMeta } from '../../../lib/api-client';
 import * as mockApi from '../../../lib/api';
 import { useOptionalAuth } from '../../auth/AuthContext';
+import { createAdminCourse } from './client';
 
 const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
 
@@ -409,6 +411,18 @@ export function useCreateCourse() {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['lecturer-courses'] });
+    },
+  });
+}
+
+export function useCreateAdminCourse() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: CreateAdminCourseBody) => createAdminCourse(payload),
+    onSuccess: (created) => {
+      qc.setQueryData(['course', created.id], created);
+      qc.invalidateQueries({ queryKey: ['courses'] });
+      qc.invalidateQueries({ queryKey: ['courses-paginated'] });
     },
   });
 }

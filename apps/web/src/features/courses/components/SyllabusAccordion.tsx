@@ -30,7 +30,7 @@ export function SyllabusAccordion({
   const completedSet = completedLessonIds ? new Set(completedLessonIds) : null;
 
   return (
-    <Card className="p-5">
+    <Card className="p-5" id="course-syllabus">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-semibold">Đề cương khoá học</h3>
         <span className="text-xs text-slate-500">
@@ -66,6 +66,7 @@ export function SyllabusAccordion({
                   <li
                     key={l.id}
                     id={`lesson-item-${l.id}`}
+                    data-lesson-id={l.id}
                     className={`flex flex-wrap items-center justify-between gap-2 rounded border px-3 py-2 text-sm transition-colors ${
                       isActive
                         ? 'border-primary bg-primary/5 ring-1 ring-primary/30'
@@ -102,6 +103,7 @@ export function SyllabusAccordion({
                           <Badge color="amber">Yêu cầu đăng ký</Badge>
                         )}
                         {isDone && <Badge color="blue">Đã hoàn thành</Badge>}
+                        {isHighlighted && <Badge color="amber">Cần ôn lại</Badge>}
                       </span>
                     </button>
 

@@ -23,6 +23,12 @@ import {
   Textarea,
 } from '../components/ui';
 import { formatVND } from '../lib/utils';
+import {
+  useCourseLearningPath,
+  useGenerateLearningPath,
+  GeneratePathFormModal,
+  LearningPathTimeline,
+} from '../features/learning-path';
 
 export default function CourseDetailPage() {
   const { id = '' } = useParams();
@@ -39,9 +45,13 @@ export default function CourseDetailPage() {
   const rateCourseMut = useRateCourse(c?.id ?? id);
 
   const [selectedLessonId, setSelectedLessonId] = useState<string | null>(null);
-  const [highlightedLessonId] = useState<string | null>(null);
+  const [highlightedLessonId, setHighlightedLessonId] = useState<string | null>(null);
+  const [isGenerateModalOpen, setIsGenerateModalOpen] = useState(false);
   const [completingLessonId, setCompletingLessonId] = useState<string | null>(null);
   const [videoLoadError, setVideoLoadError] = useState(false);
+
+  const { data: learningPath } = useCourseLearningPath(c?.id ?? id, user?.id);
+  const generatePathMutation = useGenerateLearningPath(c?.id ?? id);
 
   // Certificate modal state
   const [certModalOpen, setCertModalOpen] = useState(false);
@@ -116,7 +126,6 @@ export default function CourseDetailPage() {
   if (isLoading) {
     return <p className="text-sm text-slate-500">Đang tải thông tin khoá học…</p>;
   }
-
   if (!c) {
     return (
       <EmptyState
@@ -143,6 +152,48 @@ export default function CourseDetailPage() {
       `Bài “${lesson.title}” yêu cầu đăng ký khoá học. Bạn có thể xem trước các bài Học thử miễn phí hoặc bấm “Đăng ký ngay”.`,
       'info'
     );
+  };
+
+  const handleGeneratePath = async (formData: any) => {
+    try {
+      const createdPath = await generatePathMutation.mutateAsync(formData);
+      toast.push(
+        `Google Gemini (${createdPath.modelName}) đã tạo lộ trình thích ứng thành công!`,
+        'success'
+      );
+    } catch (err: any) {
+      toast.push(err.message || 'Lỗi khi tạo lộ trình học tập', 'error');
+    }
+  };
+
+  const handleReviewLesson = (lesson: { lessonId: string; title: string }) => {
+    const normalizedTarget = lesson.title.trim().toLowerCase();
+    const matched =
+      allLessons.find((l) => l.id === lesson.lessonId) ??
+      allLessons.find((l) => l.title.trim().toLowerCase() === normalizedTarget) ??
+      allLessons.find((l) => l.title.trim().toLowerCase().includes(normalizedTarget)) ??
+      allLessons[0];
+
+    if (matched) {
+      setHighlightedLessonId(matched.id);
+      if (isEnrolled || canPreviewAll || Boolean(matched.isFreePreview ?? matched.free)) {
+        setSelectedLessonId(matched.id);
+      }
+      requestAnimationFrame(() => {
+        const el =
+          document.getElementById(`lesson-item-${matched.id}`) ??
+          document.getElementById('course-syllabus');
+        if (el && typeof el.scrollIntoView === 'function') {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      });
+    } else {
+      document.getElementById('course-syllabus')?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      });
+    }
+    toast.push(`Đang mở lại bài học cần ôn tập: ${lesson.title}`, 'info');
   };
 
   const handleToggleLessonComplete = async (lesson: Lesson, nextDone: boolean) => {
@@ -225,10 +276,53 @@ export default function CourseDetailPage() {
         subtitle={`${c.instructor} · ${c.instructorRole} · ★ ${c.rating} (${c.ratingCount.toLocaleString(
           'vi-VN'
         )} đánh giá) · ${c.students.toLocaleString('vi-VN')} học viên`}
+        actions={
+          isEnrolled ? (
+            <Button
+              className="bg-indigo-600 hover:bg-indigo-700"
+              onClick={() => setIsGenerateModalOpen(true)}
+            >
+              ✨ {learningPath ? 'Tạo lại lộ trình AI' : 'Tạo lộ trình AI cá nhân hoá'}
+            </Button>
+          ) : undefined
+        }
       />
 
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">
+          {/* AI Learning Path Banner / Timeline if exists */}
+          {learningPath ? (
+            <LearningPathTimeline
+              path={learningPath}
+              courseId={c.id}
+              sections={c.sections}
+              onReviewLesson={handleReviewLesson}
+            />
+          ) : isEnrolled ? (
+            <Card className="p-5 border-dashed border-indigo-300 bg-indigo-50/40 flex flex-col sm:flex-row items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold uppercase tracking-wider text-indigo-700">
+                    Trợ lý Học tập Thông minh
+                  </span>
+                  <Badge color="navy">Google Gemini AI</Badge>
+                </div>
+                <h4 className="font-bold text-slate-900 text-sm mt-0.5">
+                  Bạn chưa tạo Lộ trình học tập thích ứng cho khoá học này
+                </h4>
+                <p className="text-xs text-slate-600 mt-1">
+                  AI sẽ phân tích đề cương khoá học và hồ sơ năng lực của bạn để tự động chia chặng và kiểm tra xét duyệt.
+                </p>
+              </div>
+              <Button
+                className="bg-indigo-600 hover:bg-indigo-700 shrink-0 px-3 py-1.5 text-xs"
+                onClick={() => setIsGenerateModalOpen(true)}
+              >
+                Tạo lộ trình ngay
+              </Button>
+            </Card>
+          ) : null}
+
           {/* Course Description */}
           <Card className="p-5">
             <div className="flex flex-wrap gap-2">
@@ -506,12 +600,23 @@ export default function CourseDetailPage() {
             Hỗ trợ SV 60% · Học thử các bài mở miễn phí trước khi đăng ký
           </p>
 
-          {isEnrolled ? (
+          {c.status && c.status !== 'PUBLISHED' ? (
+            <div className="mt-4 space-y-2 rounded border border-amber-200 bg-amber-50 p-3">
+              <Badge color="amber">Trạng thái: {c.status}</Badge>
+              <p className="text-xs text-amber-900">
+                Khoá học chưa được xuất bản nên học viên chưa thể đăng ký.
+              </p>
+              {canPreviewAll && (
+                <Link to="/admin" className="inline-block text-xs font-semibold text-primary hover:underline">
+                  Quay lại trang Kiểm duyệt →
+                </Link>
+              )}
+            </div>
+          ) : isEnrolled ? (
             <div className="mt-4 space-y-3">
               <Badge color="green">Đã đăng ký — Enrollment đang hoạt động</Badge>
               <p className="text-sm text-slate-600">
-                Bạn có quyền truy cập toàn bộ bài giảng video, tài liệu và theo dõi tiến độ của
-                khoá học này.
+                Bạn có quyền truy cập toàn bộ bài giảng video, tài liệu, theo dõi tiến độ và tạo lộ trình học tập thích ứng cho khoá học này.
               </p>
               <Link to="/my-courses">
                 <Button className="w-full" variant="outline">
@@ -523,8 +628,14 @@ export default function CourseDetailPage() {
             <div className="mt-4 space-y-2">
               <Badge color="blue">Bạn là giảng viên của khoá học này</Badge>
               <p className="text-xs text-slate-600">
-                Bạn có thể xem trước toàn bộ bài giảng và quản lý nội dung tại tab Khoá học giảng
-                dạy.
+                Bạn có thể xem trước toàn bộ bài giảng và quản lý nội dung khoá học.
+              </p>
+            </div>
+          ) : canPreviewAll ? (
+            <div className="mt-4 space-y-2 rounded border border-blue-200 bg-blue-50 p-3">
+              <Badge color="blue">Quyền xem trước ({user?.role})</Badge>
+              <p className="text-xs text-slate-600">
+                Tài khoản {user?.role} được phép xem trước toàn bộ nội dung bài giảng để kiểm duyệt và quản trị.
               </p>
             </div>
           ) : (
@@ -544,9 +655,18 @@ export default function CourseDetailPage() {
           <p className="mt-3 text-xs text-slate-500">
             Luồng mua chuẩn (Workflow §5.3): tạo đơn <code>PENDING</code> → Cổng thanh toán →
             Webhook có chữ ký HMAC xác nhận → <code>Order PAID</code> → cấp <code>Enrollment</code>.
+            Học viên gói Premium được mở khoá Lộ trình học tập thích ứng với Google Gemini AI.
           </p>
         </Card>
       </div>
+
+      <GeneratePathFormModal
+        open={isGenerateModalOpen}
+        onClose={() => setIsGenerateModalOpen(false)}
+        onSubmit={handleGeneratePath}
+        isPending={generatePathMutation.isPending}
+        courseTitle={c.title}
+      />
 
       <CertificateModal
         open={certModalOpen}

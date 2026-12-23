@@ -1,13 +1,58 @@
 import type { CodeSnippet } from '@devstudy/shared';
 
 export const SNIPPETS: CodeSnippet[] = [
-  { id: 's1', title: 'binary_search_tree.cpp', language: 'cpp', code: '#include <bits/stdc++.h>\nusing namespace std;\nstruct Node { int val; Node *l, *r; };\nNode* insert(Node* root, int v) {\n  if (!root) return new Node{v, nullptr, nullptr};\n  if (v < root->val) root->l = insert(root->l, v);\n  else root->r = insert(root->r, v);\n  return root;\n}\nint main() { cout << "BST OK\\n"; }', createdAt: '2026-10-08', lastRunStatus: 'AC' },
-  { id: 's2', title: 'fast_api_auth.py', language: 'python', code: 'from fastapi import FastAPI\napp = FastAPI()\n\n@app.get("/health")\ndef health():\n    return {"status": "ok"}', createdAt: '2026-10-07', lastRunStatus: 'AC' },
+  {
+    id: 's-c',
+    title: 'hello_sum.c',
+    language: 'c',
+    code: `#include <stdio.h>
+int main() {
+    int sum = 0;
+    for (int i = 1; i <= 5; i++) {
+        sum += i;
+    }
+    printf("Sum = %d\\n", sum);
+    return 0;
+}`,
+    isPublic: true,
+    createdAt: '2026-12-03',
+    lastRunStatus: 'AC',
+  },
+  {
+    id: 's-cpp',
+    title: 'array_sum.cpp',
+    language: 'cpp',
+    code: `#include <iostream>
+int main() {
+    int arr[] = {1, 2, 3, 4, 5};
+    int sum = 0;
+    for (int x : arr) {
+        sum += x;
+    }
+    std::cout << "Sum = " << sum << "\\n";
+    return 0;
+}`,
+    isPublic: true,
+    createdAt: '2026-12-03',
+    lastRunStatus: 'AC',
+  },
+  {
+    id: 's-py',
+    title: 'sum_numbers.py',
+    language: 'python',
+    code: `nums = [1, 2, 3, 4, 5]
+print("Sum =", sum(nums))`,
+    isPublic: true,
+    createdAt: '2026-12-03',
+    lastRunStatus: 'AC',
+  },
 ];
 
-export const QUICKSORT_CPP = `#include <bits/stdc++.h>
+export const QUICKSORT_CPP = `#include <iostream>
+#include <vector>
+#include <utility>
 using namespace std;
-// DevStudy Hub • Sandbox C++20
+// DevStudy Hub • Sandbox C++
 int partition(vector<int>& arr, int low, int high) {
   int pivot = arr[high];
   int i = low - 1;

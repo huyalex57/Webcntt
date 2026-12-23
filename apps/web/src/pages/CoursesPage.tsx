@@ -13,9 +13,14 @@ import {
   useLecturerCourses,
   useSubmitCourse,
 } from '../features/courses/api';
-import { CourseCard, LecturerCourseModal } from '../features/courses/components';
+import {
+  CourseCard,
+  CreateCourseModal,
+  LecturerCourseModal,
+} from '../features/courses/components';
 import { useAuth } from '../features/auth/AuthContext';
-import { canCreateCourse } from '../lib/gating';
+import { FEATURE_FLAGS } from '../lib/features';
+import { canCreateCourse, isAdmin } from '../lib/gating';
 import { useToast } from '../lib/toast';
 import { formatVND } from '../lib/utils';
 import {
@@ -38,7 +43,10 @@ export default function CoursesPage() {
   const { user } = useAuth();
   const toast = useToast();
   const session = user ? { role: user.role, plan: user.plan } : null;
-  const canAuthor = canCreateCourse(session);
+  const canAuthor = FEATURE_FLAGS.lecturerFlow && canCreateCourse(session);
+  const canAdminQuickCreate = !FEATURE_FLAGS.lecturerFlow && isAdmin(session);
+
+  const [createOpen, setCreateOpen] = useState(false);
 
   const [activeTab, setActiveTab] = useState<'all' | 'teaching'>('all');
   const [searchInput, setSearchInput] = useState('');
@@ -108,10 +116,14 @@ export default function CoursesPage() {
     <div className="space-y-4">
       <PageHeader
         title="Khoá học & chuyên đề CNTT chuyên sâu"
-        subtitle="Các khoá học thực chiến từ giảng viên Đại học & kỹ sư doanh nghiệp, tích hợp bài tập tương tác trên Code Sandbox và kiểm tra AI cá nhân hoá."
+        subtitle="Các khoá học thực chiến từ giảng viên Đại học & kỹ sư doanh nghiệp, tích hợp Code Sandbox và tạo lộ trình học tập thích ứng bằng Google Gemini AI."
         actions={
           canAuthor ? (
             <Button onClick={openCreateModal}>+ Tạo khoá học mới</Button>
+          ) : canAdminQuickCreate ? (
+            <Button onClick={() => setCreateOpen(true)} data-testid="create-course-btn">
+              + Tạo khoá học mới
+            </Button>
           ) : undefined
         }
       />
@@ -310,6 +322,9 @@ export default function CoursesPage() {
         </div>
       )}
 
+      {canAdminQuickCreate && (
+        <CreateCourseModal open={createOpen} onClose={() => setCreateOpen(false)} />
+      )}
       {canAuthor && (
         <LecturerCourseModal
           open={studioOpen}

@@ -7,6 +7,7 @@ import {
   type Course,
   type CourseRatingBody,
   type CourseReviewItem,
+  type CreateAdminCourseBody,
   type CreateCourseBody,
   type CreateLessonBody,
   type CreateSectionBody,
@@ -1302,11 +1303,22 @@ export async function listAdminCourses(status?: string): Promise<Course[]> {
 export async function approveCourse(
   courseId: string,
   moderatorId: string,
+  actorRole: Role,
   meta: { ipAddress?: string; userAgent?: string }
 ): Promise<Course> {
-  const existing = await prisma.course.findUnique({ where: { id: courseId } });
+  const existing = await prisma.course.findUnique({
+    where: { id: courseId },
+    include: { instructor: { select: { role: true } } },
+  });
   if (!existing) {
     throw { status: 404, code: 'COURSE_NOT_FOUND', message: 'Không tìm thấy khoá học' };
+  }
+  if (existing.instructor.role === Role.ADMIN && actorRole === Role.MODERATOR) {
+    throw {
+      status: 403,
+      code: 'MODERATION_CONFLICT',
+      message: 'Moderator không thể tự duyệt khoá học thuộc quyền sở hữu của Admin',
+    };
   }
 
   const updated = await prisma.$transaction(async (tx) => {
@@ -1347,12 +1359,23 @@ export async function approveCourse(
 export async function rejectCourse(
   courseId: string,
   moderatorId: string,
+  actorRole: Role,
   reason: string,
   meta: { ipAddress?: string; userAgent?: string }
 ): Promise<Course> {
-  const existing = await prisma.course.findUnique({ where: { id: courseId } });
+  const existing = await prisma.course.findUnique({
+    where: { id: courseId },
+    include: { instructor: { select: { role: true } } },
+  });
   if (!existing) {
     throw { status: 404, code: 'COURSE_NOT_FOUND', message: 'Không tìm thấy khoá học' };
+  }
+  if (existing.instructor.role === Role.ADMIN && actorRole === Role.MODERATOR) {
+    throw {
+      status: 403,
+      code: 'MODERATION_CONFLICT',
+      message: 'Moderator không thể từ chối khoá học thuộc quyền sở hữu của Admin',
+    };
   }
 
   const updated = await prisma.$transaction(async (tx) => {
@@ -1389,4 +1412,92 @@ export async function rejectCourse(
 
   await invalidateCoursesCache();
   return mapCourse(updated);
+}
+
+function mapAdminCourseLevel(level: CreateAdminCourseBody['level']): CourseLevel {
+  if (level === 'Cơ bản') return CourseLevel.BEGINNER;
+  if (level === 'Nâng cao') return CourseLevel.ADVANCED;
+  return CourseLevel.INTERMEDIATE;
+}
+
+export async function createAdminCourse(
+  actorUserId: string,
+  body: CreateAdminCourseBody,
+  meta: { ipAddress?: string; userAgent?: string } = {}
+): Promise<Course> {
+  const totalDurationMin = body.sections.reduce(
+    (acc, s) => acc + s.lessons.reduce((sum, l) => sum + l.durationMin, 0),
+    0
+  );
+  const hours =
+    body.hours !== undefined && body.hours > 0
+      ? body.hours
+      : Math.max(1, Math.round(totalDurationMin / 60));
+  const originalPrice = Math.max(body.price, body.originalPrice ?? body.price);
+  const tags = normalizeTags(body.tags);
+  const slug = slugifyCourse(body.title);
+  const level = mapAdminCourseLevel(body.level);
+
+  const created = await prisma.$transaction(async (tx) => {
+    const course = await tx.course.create({
+      data: {
+        slug,
+        title: body.title.trim(),
+        description: body.description.trim(),
+        instructorId: actorUserId,
+        instructorName: body.instructor.trim(),
+        instructorRole: body.instructorRole.trim(),
+        category: body.category.trim(),
+        price: body.price,
+        originalPrice,
+        rating: 5.0,
+        ratingCount: 0,
+        studentsCount: 0,
+        hours,
+        labsCount: body.labs,
+        level,
+        tags,
+        certificate: body.certificate,
+        status: CourseStatus.PUBLISHED,
+        sections: {
+          create: body.sections.map((sec, sIdx) => ({
+            title: sec.title.trim(),
+            orderIndex: sIdx + 1,
+            lessons: {
+              create: sec.lessons.map((les, lIdx) => ({
+                title: les.title.trim(),
+                durationMin: les.durationMin,
+                isFreePreview: les.free,
+                orderIndex: lIdx + 1,
+              })),
+            },
+          })),
+        },
+      },
+      include: COURSE_INCLUDE,
+    });
+
+    await tx.auditLog.create({
+      data: {
+        userId: actorUserId,
+        action: 'COURSE_CREATE',
+        resource: 'Course',
+        resourceId: course.id,
+        metadata: {
+          title: course.title,
+          category: course.category,
+          level: course.level,
+          price: course.price,
+          lessonsCount: course.sections.reduce((acc, s) => acc + s.lessons.length, 0),
+        },
+        ipAddress: meta.ipAddress,
+        userAgent: meta.userAgent,
+      },
+    });
+
+    return course;
+  });
+
+  await invalidateCoursesCache();
+  return mapCourse(created);
 }

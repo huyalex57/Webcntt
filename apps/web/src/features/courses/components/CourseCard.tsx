@@ -12,9 +12,10 @@ export interface CourseCardProps {
 export function CourseCard({ course: c }: CourseCardProps) {
   return (
     <Card className="flex flex-col p-5">
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-1.5">
         <Badge color="navy">{c.category}</Badge>
         <Badge>{c.level}</Badge>
+        <Badge color="blue">✨ Lộ trình Gemini AI</Badge>
       </div>
       <h3 className="mt-2 font-semibold leading-snug">{c.title}</h3>
       <p className="mt-1 text-sm text-slate-600">

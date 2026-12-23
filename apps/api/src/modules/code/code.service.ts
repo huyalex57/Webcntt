@@ -16,7 +16,7 @@ import {
   type RunCodeBody,
 } from '@devstudy/shared';
 import { prisma } from '../../config/prisma.js';
-import { getQuotaUsage } from '../../middlewares/checkQuota.js';
+import { getQuotaUsage, refundQuotaUsage } from '../../middlewares/checkQuota.js';
 import { executeInJudge0 } from './judge0.service.js';
 
 export function getPlanSandboxLimits(plan: PlanTier) {
@@ -98,26 +98,36 @@ export async function runCode(
   const limits = getPlanSandboxLimits(plan);
   const stdinBytes = Buffer.byteLength(body.stdin ?? '', 'utf8');
 
-  if (stdinBytes > limits.maxStdinBytes) {
-    throw {
-      status: 400,
-      code: 'STDIN_TOO_LARGE',
-      message: `Kích thước dữ liệu đầu vào (stdin) vượt quá giới hạn ${Math.round(
-        limits.maxStdinBytes / 1024
-      )}KB của gói ${plan}. Nâng cấp PREMIUM để nhập stdin lên tới 1MB.`,
-    };
+  let language: Awaited<ReturnType<typeof resolveLanguage>>;
+  let result: Awaited<ReturnType<typeof executeInJudge0>>;
+
+  try {
+    if (stdinBytes > limits.maxStdinBytes) {
+      throw {
+        status: 400,
+        code: 'STDIN_TOO_LARGE',
+        message: `Kích thước dữ liệu đầu vào (stdin) vượt quá giới hạn ${Math.round(
+          limits.maxStdinBytes / 1024
+        )}KB của gói ${plan}. Nâng cấp PREMIUM để nhập stdin lên tới 1MB.`,
+      };
+    }
+
+    language = await resolveLanguage(body.language, body.languageId);
+
+    result = await executeInJudge0({
+      sourceCode: body.code,
+      languageId: language.judge0Id,
+      stdin: body.stdin ?? '',
+      cpuTimeLimitS: limits.cpuTimeLimitS,
+      wallTimeLimitS: limits.wallTimeLimitS,
+      memoryLimitKb: limits.memoryLimitKb,
+    });
+  } catch (err) {
+    if (quota) {
+      await refundQuotaUsage('code_run', userId);
+    }
+    throw err;
   }
-
-  const language = await resolveLanguage(body.language, body.languageId);
-
-  const result = await executeInJudge0({
-    sourceCode: body.code,
-    languageId: language.judge0Id,
-    stdin: body.stdin ?? '',
-    cpuTimeLimitS: limits.cpuTimeLimitS,
-    wallTimeLimitS: limits.wallTimeLimitS,
-    memoryLimitKb: limits.memoryLimitKb,
-  });
 
   await prisma.runLog.create({
     data: {
@@ -182,7 +192,7 @@ function mapSnippet(s: {
 
 export async function listUserSnippets(userId: string): Promise<CodeSnippet[]> {
   const rows = await prisma.codeSnippet.findMany({
-    where: { userId },
+    where: { userId, language: { isActive: true } },
     orderBy: { updatedAt: 'desc' },
     include: { language: { select: { slug: true } } },
   });
@@ -193,11 +203,19 @@ export async function listUserSnippets(userId: string): Promise<CodeSnippet[]> {
 export async function getSnippetById(id: string, viewerUserId?: string): Promise<CodeSnippet> {
   const snippet = await prisma.codeSnippet.findUnique({
     where: { id },
-    include: { language: { select: { slug: true } } },
+    include: { language: { select: { slug: true, isActive: true } } },
   });
 
   if (!snippet) {
     throw { status: 404, code: 'SNIPPET_NOT_FOUND', message: 'Không tìm thấy snippet' };
+  }
+
+  if (!snippet.language.isActive) {
+    throw {
+      status: 400,
+      code: 'UNSUPPORTED_LANGUAGE',
+      message: `Ngôn ngữ lập trình "${snippet.language.slug}" hiện đang tạm ẩn`,
+    };
   }
 
   if (!snippet.isPublic && snippet.userId !== viewerUserId) {
@@ -217,7 +235,9 @@ export async function createSnippet(
   body: CreateSnippetBody
 ): Promise<CodeSnippet> {
   const limits = getPlanSandboxLimits(plan);
-  const currentCount = await prisma.codeSnippet.count({ where: { userId } });
+  const currentCount = await prisma.codeSnippet.count({
+    where: { userId, language: { isActive: true } },
+  });
 
   if (currentCount >= limits.snippetLimit) {
     throw {
