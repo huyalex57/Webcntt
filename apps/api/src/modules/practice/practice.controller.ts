@@ -7,6 +7,7 @@ import {
   TopicSchema,
 } from '@devstudy/shared';
 import { PracticeService } from './practice.service.js';
+import { refundQuotaUsage } from '../../middlewares/checkQuota.js';
 import { sendError, sendSuccess } from '../../utils/response.js';
 
 const ListQuestionsQuerySchema = z.object({
@@ -24,7 +25,7 @@ const ListAttemptsQuerySchema = z.object({
   cursor: z.string().min(1).optional(),
 });
 
-const GenerateGeminiSetBodySchema = z.object({
+export const GenerateGeminiSetBodySchema = z.object({
   goal: z.string().trim().min(3, 'Mục tiêu ôn tập tối thiểu 3 ký tự').max(300),
   topics: z.array(TopicSchema).max(7).optional(),
   level: LevelSchema.optional(),
@@ -69,6 +70,9 @@ export class PracticeController {
       const result = await PracticeService.generateGeminiSet(userId, parsed.data);
       return sendSuccess(res, result, 201);
     } catch (err: any) {
+      if (req.user?.userId) {
+        await refundQuotaUsage('ai_questions', req.user.userId);
+      }
       return sendError(res, err.message || 'Lỗi máy chủ', err.status || 500, err.code, err.details);
     }
   }

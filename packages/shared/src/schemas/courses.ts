@@ -27,11 +27,121 @@ export const COURSE_CATEGORIES = [
   'Thuật toán & ICPC',
 ] as const;
 
+export const LessonTypeSchema = z.enum([
+  'THEORY',
+  'VIDEO',
+  'DOCUMENT',
+  'SLIDE',
+  'QUIZ',
+  'CODING',
+]);
+export type LessonType = z.infer<typeof LessonTypeSchema>;
+
+export const LESSON_TYPE_LABELS: Record<LessonType, string> = {
+  THEORY: 'Lý thuyết',
+  VIDEO: 'Video bài giảng',
+  DOCUMENT: 'Giáo trình / Tài liệu',
+  SLIDE: 'Slide bài giảng',
+  QUIZ: 'Bài tập trắc nghiệm',
+  CODING: 'Thực hành Code',
+};
+
+export const CodingModeSchema = z.enum(['ALGORITHM', 'WEB']);
+export type CodingMode = z.infer<typeof CodingModeSchema>;
+
+export const LessonAttachmentSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  fileType: z.string(),
+  fileSize: z.number().default(0),
+  fileUrl: z.string().nullable().optional(),
+  hasStorageKey: z.boolean().default(false),
+  orderIndex: z.number().default(0),
+});
+export type LessonAttachment = z.infer<typeof LessonAttachmentSchema>;
+
+export const LessonQuizQuestionPublicSchema = z.object({
+  id: z.string(),
+  orderIndex: z.number(),
+  prompt: z.string(),
+  codeSnippet: z.string().nullable().optional(),
+  options: z.array(z.string()),
+});
+export type LessonQuizQuestionPublic = z.infer<typeof LessonQuizQuestionPublicSchema>;
+
+export const LessonCodingTestCasePublicSchema = z.object({
+  id: z.string(),
+  input: z.string(),
+  expectedOutput: z.string(),
+  description: z.string().optional(),
+});
+export type LessonCodingTestCasePublic = z.infer<typeof LessonCodingTestCasePublicSchema>;
+
+export const LessonCodingExercisePublicSchema = z.object({
+  id: z.string(),
+  mode: CodingModeSchema,
+  problemMarkdown: z.string(),
+  allowedLanguages: z.array(z.string()),
+  starterCodeByLang: z.record(z.string(), z.string()),
+  publicTestCases: z.array(LessonCodingTestCasePublicSchema),
+  hiddenTestCount: z.number().default(0),
+  hints: z.array(z.string()).default([]),
+  timeLimitSec: z.number().default(2),
+  memoryLimitKb: z.number().default(262144),
+});
+export type LessonCodingExercisePublic = z.infer<typeof LessonCodingExercisePublicSchema>;
+
+export const LessonSubmissionSummarySchema = z.object({
+  id: z.string(),
+  kind: z.enum(['QUIZ', 'CODING']),
+  language: z.string().nullable().optional(),
+  sourceCode: z.string().nullable().optional(),
+  passedTests: z.number(),
+  totalTests: z.number(),
+  score: z.number(),
+  passed: z.boolean(),
+  createdAt: z.string(),
+});
+export type LessonSubmissionSummary = z.infer<typeof LessonSubmissionSummarySchema>;
+
+export const LessonFileMetaSchema = z.object({
+  fileKey: z.string().trim().min(1).nullable().optional(),
+  fileUrl: z.string().trim().min(1).nullable().optional(),
+  fileName: z.string().trim().min(1).max(255),
+  mimeType: z.string().trim().max(150).nullable().optional(),
+  fileSize: z.coerce
+    .number()
+    .int()
+    .nonnegative()
+    .max(500 * 1024 * 1024)
+    .default(0),
+  attachmentId: z.string().trim().optional(),
+});
+export type LessonFileMeta = z.infer<typeof LessonFileMetaSchema>;
+
+export const AdminLessonFilePresignBodySchema = z.object({
+  fileName: z.string().trim().min(1, 'Tên file không được để trống').max(255),
+  contentType: z.string().trim().min(1).max(150),
+  fileSize: z
+    .number()
+    .int()
+    .positive('Dung lượng file không hợp lệ')
+    .max(500 * 1024 * 1024, 'Dung lượng file tối đa là 500MB'),
+  courseId: z.string().trim().min(1).optional(),
+});
+export type AdminLessonFilePresignBody = z.infer<typeof AdminLessonFilePresignBodySchema>;
+
+export const CurriculumItemTypeSchema = z.enum(['theory', 'practice']);
+export type CurriculumItemType = z.infer<typeof CurriculumItemTypeSchema>;
+
 export const LessonSchema = z.object({
   id: z.string(),
   sectionId: z.string().optional(),
   title: z.string(),
   description: z.string().nullable().optional(),
+  contentMarkdown: z.string().nullable().optional(),
+  lessonType: LessonTypeSchema.optional(),
+  type: CurriculumItemTypeSchema.optional(),
   durationMin: z.number(),
   orderIndex: z.number().optional(),
   free: z.boolean().default(false),
@@ -39,6 +149,8 @@ export const LessonSchema = z.object({
   done: z.boolean().default(false),
   hasVideo: z.boolean().optional(),
   hasAttachment: z.boolean().optional(),
+  hasSlide: z.boolean().optional(),
+  file: LessonFileMetaSchema.nullable().optional(),
 });
 export type Lesson = z.infer<typeof LessonSchema>;
 
@@ -47,9 +159,88 @@ export const LessonDetailSchema = LessonSchema.extend({
   contentMarkdown: z.string().nullable().optional(),
   videoUrl: z.string().nullable().optional(),
   attachmentUrl: z.string().nullable().optional(),
+  slideUrl: z.string().nullable().optional(),
   presignedExpiresIn: z.number().nullable().optional(),
+  attachments: z.array(LessonAttachmentSchema).optional(),
+  quizQuestions: z.array(LessonQuizQuestionPublicSchema).optional(),
+  codingExercise: LessonCodingExercisePublicSchema.nullable().optional(),
+  lastSubmission: LessonSubmissionSummarySchema.nullable().optional(),
 });
 export type LessonDetail = z.infer<typeof LessonDetailSchema>;
+
+export const SubmitLessonQuizBodySchema = z.object({
+  answers: z.record(z.string(), z.number().int().min(0)),
+});
+export type SubmitLessonQuizBody = z.infer<typeof SubmitLessonQuizBodySchema>;
+
+export const LessonQuizItemResultSchema = z.object({
+  questionId: z.string(),
+  selectedIndex: z.number().int().nullable(),
+  correctIndex: z.number().int(),
+  isCorrect: z.boolean(),
+  explanation: z.string().nullable().optional(),
+});
+export type LessonQuizItemResult = z.infer<typeof LessonQuizItemResultSchema>;
+
+export const SubmitLessonQuizResponseSchema = z.object({
+  submissionId: z.string(),
+  score: z.number(),
+  correctCount: z.number(),
+  totalQuestions: z.number(),
+  passed: z.boolean(),
+  lessonCompleted: z.boolean(),
+  results: z.array(LessonQuizItemResultSchema),
+});
+export type SubmitLessonQuizResponse = z.infer<typeof SubmitLessonQuizResponseSchema>;
+
+export const RunLessonCodeBodySchema = z.object({
+  language: z.string().trim().min(1).max(30),
+  sourceCode: z.string().min(1, 'Mã nguồn không được để trống').max(65536),
+  customStdin: z.string().max(16384).optional(),
+});
+export type RunLessonCodeBody = z.infer<typeof RunLessonCodeBodySchema>;
+
+export const SubmitLessonCodeBodySchema = z.object({
+  language: z.string().trim().min(1).max(30),
+  sourceCode: z.string().min(1, 'Mã nguồn không được để trống').max(65536),
+  webFiles: z
+    .object({
+      html: z.string().max(65536).optional(),
+      css: z.string().max(65536).optional(),
+      js: z.string().max(65536).optional(),
+    })
+    .optional(),
+});
+export type SubmitLessonCodeBody = z.infer<typeof SubmitLessonCodeBodySchema>;
+
+export const LessonCodeTestResultSchema = z.object({
+  testId: z.string(),
+  index: z.number(),
+  isHidden: z.boolean(),
+  description: z.string().optional(),
+  input: z.string().optional(),
+  expectedOutput: z.string().optional(),
+  actualOutput: z.string().optional(),
+  stderr: z.string().optional(),
+  compileOutput: z.string().optional(),
+  status: z.string(),
+  passed: z.boolean(),
+  timeMs: z.number().default(0),
+  memoryKb: z.number().default(0),
+});
+export type LessonCodeTestResult = z.infer<typeof LessonCodeTestResultSchema>;
+
+export const LessonCodeExecutionResponseSchema = z.object({
+  submissionId: z.string().optional(),
+  mode: CodingModeSchema,
+  passedTests: z.number(),
+  totalTests: z.number(),
+  score: z.number(),
+  passed: z.boolean(),
+  lessonCompleted: z.boolean().optional(),
+  results: z.array(LessonCodeTestResultSchema),
+});
+export type LessonCodeExecutionResponse = z.infer<typeof LessonCodeExecutionResponseSchema>;
 
 export const SectionSchema = z.object({
   id: z.string(),
@@ -130,14 +321,20 @@ export const EnrollmentSchema = z.object({
 export type Enrollment = z.infer<typeof EnrollmentSchema>;
 
 export const CreateCourseLessonInputSchema = z.object({
+  id: z.string().trim().min(1).optional(),
   title: z.string().trim().min(2, 'Tên bài học tối thiểu 2 ký tự').max(200),
+  type: CurriculumItemTypeSchema.default('theory'),
+  contentMarkdown: z.string().max(20000).nullable().optional(),
   durationMin: z.coerce.number().int().min(1).max(600).default(15),
   free: z.boolean().default(false),
+  file: LessonFileMetaSchema.nullable().optional(),
 });
 export type CreateCourseLessonInput = z.infer<typeof CreateCourseLessonInputSchema>;
 
 export const CreateCourseSectionInputSchema = z.object({
+  id: z.string().trim().min(1).optional(),
   title: z.string().trim().min(2, 'Tên chương tối thiểu 2 ký tự').max(200),
+  type: CurriculumItemTypeSchema.default('theory'),
   lessons: z
     .array(CreateCourseLessonInputSchema)
     .min(1, 'Mỗi chương cần ít nhất 1 bài học')
@@ -146,8 +343,9 @@ export const CreateCourseSectionInputSchema = z.object({
 export type CreateCourseSectionInput = z.infer<typeof CreateCourseSectionInputSchema>;
 
 export const CreateAdminCourseBodySchema = z.object({
-  title: z.string().trim().min(5, 'Tên khoá học tối thiểu 5 ký tự').max(200),
-  description: z.string().trim().min(10, 'Mô tả khoá học tối thiểu 10 ký tự').max(4000),
+  title: z.string().trim().min(1, 'Vui lòng nhập tên khoá học').max(200),
+  description: z.string().trim().optional().default(''),
+  thumbnailUrl: z.string().trim().nullable().optional(),
   instructor: z.string().trim().min(2, 'Tên giảng viên tối thiểu 2 ký tự').max(120),
   instructorRole: z.string().trim().min(2).max(120).default('Giảng viên CNTT'),
   category: z.string().trim().min(2, 'Vui lòng chọn danh mục').max(100),
@@ -164,6 +362,9 @@ export const CreateAdminCourseBodySchema = z.object({
     .max(20),
 });
 export type CreateAdminCourseBody = z.infer<typeof CreateAdminCourseBodySchema>;
+
+export const UpdateAdminCourseBodySchema = CreateAdminCourseBodySchema;
+export type UpdateAdminCourseBody = z.infer<typeof UpdateAdminCourseBodySchema>;
 
 // ==========================================
 // Request Body Schemas (FE/BE Shared Validation)

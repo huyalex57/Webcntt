@@ -10,7 +10,7 @@ import {
   useLessonAccess,
   useRateCourse,
 } from '../features/courses/api';
-import { CertificateModal, SyllabusAccordion } from '../features/courses/components';
+import { CertificateModal, CourseThumbnail, SyllabusAccordion } from '../features/courses/components';
 import { useAuth } from '../features/auth/AuthContext';
 import { useToast } from '../lib/toast';
 import {
@@ -277,16 +277,90 @@ export default function CourseDetailPage() {
           'vi-VN'
         )} đánh giá) · ${c.students.toLocaleString('vi-VN')} học viên`}
         actions={
-          isEnrolled ? (
-            <Button
-              className="bg-indigo-600 hover:bg-indigo-700"
-              onClick={() => setIsGenerateModalOpen(true)}
-            >
-              ✨ {learningPath ? 'Tạo lại lộ trình AI' : 'Tạo lộ trình AI cá nhân hoá'}
-            </Button>
-          ) : undefined
+          <div className="flex flex-wrap items-center gap-2">
+            {allLessons.length > 0 && (
+              <Link to={`/courses/${c.id}/learn`}>
+                <Button>
+                  {isEnrolled ? '▶ Vào không gian học tập' : '▶ Học thử bài đầu'}
+                </Button>
+              </Link>
+            )}
+            {isEnrolled && (
+              <Button
+                className="bg-indigo-600 hover:bg-indigo-700"
+                onClick={() => setIsGenerateModalOpen(true)}
+              >
+                ✨ {learningPath ? 'Tạo lại lộ trình AI' : 'Tạo lộ trình AI cá nhân hoá'}
+              </Button>
+            )}
+          </div>
         }
       />
+
+      {/* Course Overview Hero Banner */}
+      <Card className="overflow-hidden border-border bg-white p-0">
+        <div className="grid gap-6 p-5 md:grid-cols-12 md:p-6">
+          <div className="md:col-span-4">
+            <div className="aspect-[16/10] w-full overflow-hidden rounded-lg border border-border bg-slate-900">
+              <CourseThumbnail
+                src={c.thumbnailUrl}
+                alt={c.title}
+                category={c.category}
+                emptyHint={c.title}
+                subtitle={`GV: ${c.instructor}`}
+                className="h-full w-full"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-col justify-between md:col-span-8">
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge color="navy">{c.category}</Badge>
+                <Badge>{c.level}</Badge>
+                {c.certificate && <Badge color="green">🎓 Có chứng nhận</Badge>}
+              </div>
+              <p className="mt-2.5 text-sm leading-relaxed text-slate-700">{c.description}</p>
+
+              <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                <div className="rounded-md border border-border bg-surface px-3 py-2">
+                  <p className="text-[11px] text-slate-500">Số chương</p>
+                  <p className="text-sm font-bold text-ink">{c.sections.length} chương</p>
+                </div>
+                <div className="rounded-md border border-border bg-surface px-3 py-2">
+                  <p className="text-[11px] text-slate-500">Bài học</p>
+                  <p className="text-sm font-bold text-ink">{c.lessonsCount} bài</p>
+                </div>
+                <div className="rounded-md border border-border bg-surface px-3 py-2">
+                  <p className="text-[11px] text-slate-500">Thời lượng</p>
+                  <p className="text-sm font-bold text-ink">{c.hours} giờ</p>
+                </div>
+                <div className="rounded-md border border-border bg-surface px-3 py-2">
+                  <p className="text-[11px] text-slate-500">Thực hành</p>
+                  <p className="text-sm font-bold text-ink">{c.labs} bài lab</p>
+                </div>
+              </div>
+            </div>
+
+            {isEnrolled && enrollment && (
+              <div className="mt-4 space-y-1.5 rounded-md border border-emerald-200 bg-emerald-50/50 p-3">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-emerald-900">
+                    Tiến độ hoàn thành: {enrollment.completedLessons}/{enrollment.totalLessons} bài
+                  </span>
+                  <span className="font-bold text-emerald-700">{enrollment.progress}%</span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-emerald-200/70">
+                  <div
+                    className="h-full bg-emerald-600 transition-all duration-300"
+                    style={{ width: `${enrollment.progress}%` }}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </Card>
 
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">
@@ -588,20 +662,24 @@ export default function CourseDetailPage() {
 
         {/* Sticky Purchase / Enrollment Card */}
         <Card className="h-fit p-5">
-          <p>
-            <span className="text-2xl font-bold text-primary">
-              {c.price === 0 ? 'Miễn phí' : formatVND(c.price)}
-            </span>{' '}
-            {c.originalPrice > c.price && (
-              <span className="text-slate-400 line-through">{formatVND(c.originalPrice)}</span>
-            )}
-          </p>
-          <p className="mt-1 text-sm text-slate-500">
-            Hỗ trợ SV 60% · Học thử các bài mở miễn phí trước khi đăng ký
-          </p>
+          {!isEnrolled && (
+            <>
+              <p>
+                <span className="text-2xl font-bold text-primary">
+                  {c.price === 0 ? 'Miễn phí' : formatVND(c.price)}
+                </span>{' '}
+                {c.originalPrice > c.price && (
+                  <span className="text-slate-400 line-through">{formatVND(c.originalPrice)}</span>
+                )}
+              </p>
+              <p className="mt-1 text-sm text-slate-500">
+                Hỗ trợ SV 60% · Học thử các bài mở miễn phí trước khi đăng ký
+              </p>
+            </>
+          )}
 
           {isEnrolled ? (
-            <div className="mt-4 space-y-3">
+            <div className="space-y-3">
               <Badge color="green">Đã đăng ký — Enrollment đang hoạt động</Badge>
               <p className="text-sm text-slate-600">
                 Bạn có quyền truy cập toàn bộ bài giảng video, tài liệu, theo dõi tiến độ và tạo lộ trình học tập thích ứng cho khoá học này.
@@ -633,12 +711,6 @@ export default function CourseDetailPage() {
                   : 'Đăng ký ngay — Mua lẻ'}
             </Button>
           )}
-
-          <p className="mt-3 text-xs text-slate-500">
-            Luồng mua chuẩn (Workflow §5.3): tạo đơn <code>PENDING</code> → Cổng thanh toán →
-            Webhook có chữ ký HMAC xác nhận → <code>Order PAID</code> → cấp <code>Enrollment</code>.
-            Học viên gói Premium được mở khoá Lộ trình học tập thích ứng với Google Gemini AI.
-          </p>
         </Card>
       </div>
 

@@ -22,7 +22,7 @@ import {
 } from '../features/courses/api';
 import { formatVND } from '../lib/utils';
 import { useAuth } from '../features/auth/AuthContext';
-import { CreateCourseModal } from '../features/courses/components';
+import { CourseThumbnail, CreateCourseModal } from '../features/courses/components';
 import { FEATURE_FLAGS } from '../lib/features';
 import { useToast } from '../lib/toast';
 import { canModerate, isAdmin } from '../lib/gating';
@@ -248,8 +248,20 @@ export default function AdminPage() {
             {courseQueue.map((c) => (
               <li
                 key={c.id}
-                className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 first:border-0 first:pt-0"
+                className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3 first:border-0 first:pt-0"
               >
+                <Link
+                  to={`/courses/${c.id}`}
+                  className="block aspect-video w-28 shrink-0 overflow-hidden rounded-md border border-border bg-slate-100"
+                >
+                  <CourseThumbnail
+                    src={c.thumbnailUrl}
+                    alt={c.title}
+                    category={c.category}
+                    compact
+                    className="h-full w-full"
+                  />
+                </Link>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <Link to={`/courses/${c.id}`} className="font-medium hover:text-primary">

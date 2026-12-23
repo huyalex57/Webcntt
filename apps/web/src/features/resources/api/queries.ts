@@ -9,7 +9,7 @@ import type {
   ResourceComment,
   ResourceReportItem,
 } from '@devstudy/shared';
-import { apiClient, apiClientWithMeta } from '../../../lib/api-client';
+import { apiClient, apiClientWithMeta, resolveStorageUrl } from '../../../lib/api-client';
 import * as mockApi from '../../../lib/api';
 
 const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
@@ -26,6 +26,7 @@ export interface ResourceQueryFilter {
   mine?: boolean;
   saved?: boolean;
   trending?: boolean;
+  sort?: 'newest' | 'most_liked' | 'most_downloaded';
   cursor?: string;
   page?: number;
   limit?: number;
@@ -44,6 +45,7 @@ function buildResourceQueryString(f: ResourceQueryFilter): string {
   if (f.mine) params.set('mine', 'true');
   if (f.saved) params.set('saved', 'true');
   if (f.trending) params.set('trending', 'true');
+  if (f.sort) params.set('sort', f.sort);
   if (f.cursor) params.set('cursor', f.cursor);
   if (f.page) params.set('page', String(f.page));
   if (f.limit) params.set('limit', String(f.limit));
@@ -65,7 +67,7 @@ export function uploadFileToPresignedUrl(
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open('PUT', uploadUrl, true);
+    xhr.open('PUT', resolveStorageUrl(uploadUrl), true);
     xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
 
     xhr.upload.onprogress = (event) => {
@@ -149,12 +151,16 @@ export const useDownloadResource = () => {
           fileName: 'mock-resource.pdf',
         };
       }
-      return apiClient<{
+      const res = await apiClient<{
         downloadUrl: string;
         expiresIn: number | null;
         isExternal: boolean;
         fileName: string;
       }>(`/resources/${id}/download`);
+      return {
+        ...res,
+        downloadUrl: res.isExternal ? res.downloadUrl : resolveStorageUrl(res.downloadUrl),
+      };
     },
     onSuccess: (_data, id) => {
       qc.invalidateQueries({ queryKey: ['resource', id] });
@@ -227,6 +233,33 @@ export const useToggleBookmark = (resourceId: string) => {
       qc.invalidateQueries({ queryKey: ['resource', resourceId] });
       qc.invalidateQueries({ queryKey: ['resource-bookmarks'] });
       qc.invalidateQueries({ queryKey: ['resources-paginated'] });
+    },
+  });
+};
+
+export const useToggleLike = (resourceId: string) => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async () => {
+      return apiClient<{ resourceId: string; liked: boolean; likeCount: number }>(
+        `/resources/${resourceId}/like`,
+        { method: 'POST' }
+      );
+    },
+    onSuccess: (data) => {
+      qc.setQueryData<Resource | undefined>(['resource', resourceId], (prev) =>
+        prev
+          ? {
+              ...prev,
+              isLiked: data.liked,
+              likeCount: data.likeCount,
+            }
+          : prev
+      );
+      qc.invalidateQueries({ queryKey: ['resource', resourceId] });
+      qc.invalidateQueries({ queryKey: ['resources'] });
+      qc.invalidateQueries({ queryKey: ['resources-paginated'] });
+      qc.invalidateQueries({ queryKey: ['resource-bookmarks'] });
     },
   });
 };

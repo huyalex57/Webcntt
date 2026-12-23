@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import {
+  AdminLessonFilePresignBodySchema,
   CourseRatingBodySchema,
   CreateAdminCourseBodySchema,
   CreateCourseBodySchema,
@@ -7,6 +8,10 @@ import {
   CreateSectionBodySchema,
   LessonPresignUploadBodySchema,
   RejectCourseBodySchema,
+  RunLessonCodeBodySchema,
+  SubmitLessonCodeBodySchema,
+  SubmitLessonQuizBodySchema,
+  UpdateAdminCourseBodySchema,
   UpdateCourseBodySchema,
   UpdateLessonBodySchema,
   UpdateSectionBodySchema,
@@ -15,6 +20,8 @@ import * as coursesController from './courses.controller.js';
 import { requireAuth } from '../../middlewares/requireAuth.js';
 import { optionalAuth } from '../../middlewares/optionalAuth.js';
 import { requireRole } from '../../middlewares/requireRole.js';
+import { rateLimit } from '../../middlewares/rateLimit.js';
+import { env } from '../../config/env.js';
 import {
   requireEnrollment,
   requireLessonAccess,
@@ -27,6 +34,19 @@ import { validateBody } from '../../middlewares/validate.js';
 export const coursesRouter = Router();
 
 coursesRouter.get('/', optionalAuth, coursesController.listCoursesHandler);
+coursesRouter.post(
+  '/lesson-files/presign',
+  requireAuth,
+  requireRole('ADMIN'),
+  validateBody(AdminLessonFilePresignBodySchema),
+  coursesController.presignAdminLessonFileHandler
+);
+coursesRouter.get(
+  '/lesson-files/download',
+  requireAuth,
+  requireRole('ADMIN'),
+  coursesController.downloadAdminLessonFileHandler
+);
 coursesRouter.get('/:id', optionalAuth, coursesController.getCourseHandler);
 coursesRouter.post(
   '/',
@@ -35,11 +55,55 @@ coursesRouter.post(
   validateBody(CreateAdminCourseBodySchema),
   coursesController.createAdminCourseHandler
 );
+coursesRouter.patch(
+  '/:id',
+  requireAuth,
+  requireRole('ADMIN'),
+  validateBody(UpdateAdminCourseBodySchema),
+  coursesController.updateAdminCourseHandler
+);
 coursesRouter.get(
   '/:id/lessons/:lessonId/access',
   optionalAuth,
   requireLessonAccess,
   coursesController.getLessonAccessHandler
+);
+coursesRouter.get(
+  '/:id/lessons/:lessonId/asset',
+  optionalAuth,
+  requireLessonAccess,
+  coursesController.getLessonAssetHandler
+);
+coursesRouter.post(
+  '/:id/lessons/:lessonId/quiz-submit',
+  requireAuth,
+  requireEnrollment,
+  validateBody(SubmitLessonQuizBodySchema),
+  coursesController.submitLessonQuizHandler
+);
+coursesRouter.post(
+  '/:id/lessons/:lessonId/code-run',
+  requireAuth,
+  requireEnrollment,
+  rateLimit({
+    keyPrefix: 'course_code_run',
+    windowSeconds: 60,
+    maxRequests: env.NODE_ENV === 'test' ? 120 : 20,
+  }),
+  validateBody(RunLessonCodeBodySchema),
+  coursesController.runLessonCodeHandler
+);
+coursesRouter.post(
+  '/:id/lessons/:lessonId/code-submit',
+  requireAuth,
+  requireEnrollment,
+  rateLimit({
+    keyPrefix: 'course_code_submit',
+    windowSeconds: 60,
+    maxRequests: env.NODE_ENV === 'test' ? 120 : 15,
+  }),
+  validateBody(SubmitLessonCodeBodySchema),
+  coursesController.submitLessonCodeHandler
 );
 coursesRouter.post(
   '/:id/lessons/:lessonId/complete',

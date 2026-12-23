@@ -325,7 +325,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return true;
   }, []);
 
-  const resetPassword = useCallback(async (_token: string, newPass: string) => {
+  const resetPassword = useCallback(async (token: string, newPass: string) => {
     if (USE_MOCK) {
       await new Promise((r) => setTimeout(r, 500));
       return true;
@@ -334,6 +334,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await apiClient('/auth/reset-password', {
       method: 'POST',
       body: JSON.stringify({
+        token,
         password: newPass,
         confirmPassword: newPass,
       }),

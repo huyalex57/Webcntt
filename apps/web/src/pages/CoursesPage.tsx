@@ -10,11 +10,13 @@ import {
 } from '@devstudy/shared';
 import {
   useCoursesPaginated,
+  useEnrollments,
   useLecturerCourses,
   useSubmitCourse,
 } from '../features/courses/api';
 import {
   CourseCard,
+  CourseThumbnail,
   CreateCourseModal,
   LecturerCourseModal,
 } from '../features/courses/components';
@@ -43,10 +45,12 @@ export default function CoursesPage() {
   const { user } = useAuth();
   const toast = useToast();
   const session = user ? { role: user.role, plan: user.plan } : null;
+  const isAdminUser = isAdmin(session);
   const canAuthor = FEATURE_FLAGS.lecturerFlow && canCreateCourse(session);
-  const canAdminQuickCreate = !FEATURE_FLAGS.lecturerFlow && isAdmin(session);
+  const canAdminQuickCreate = !FEATURE_FLAGS.lecturerFlow && isAdminUser;
 
   const [createOpen, setCreateOpen] = useState(false);
+  const [editingAdminCourse, setEditingAdminCourse] = useState<Course | null>(null);
 
   const [activeTab, setActiveTab] = useState<'all' | 'teaching'>('all');
   const [searchInput, setSearchInput] = useState('');
@@ -86,12 +90,33 @@ export default function CoursesPage() {
   );
 
   const { data, isLoading } = useCoursesPaginated(filter, activeTab === 'all');
+  const { data: enrollments = [] } = useEnrollments(Boolean(user));
   const { data: lecturerCourses = [], isLoading: loadingTeaching } = useLecturerCourses(canAuthor);
   const submitCourseMut = useSubmitCourse();
+
+  const enrollmentByCourseId = useMemo(
+    () => new Map(enrollments.map((e) => [e.courseId, e])),
+    [enrollments]
+  );
 
   const items = data?.items ?? [];
   const totalCount = data?.meta?.total ?? items.length;
   const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
+
+  const openAdminCreateModal = () => {
+    setEditingAdminCourse(null);
+    setCreateOpen(true);
+  };
+
+  const openAdminEditModal = (course: Course) => {
+    setEditingAdminCourse(course);
+    setCreateOpen(true);
+  };
+
+  const closeAdminModal = () => {
+    setCreateOpen(false);
+    setEditingAdminCourse(null);
+  };
 
   const openCreateModal = () => {
     setEditingCourse(null);
@@ -121,7 +146,7 @@ export default function CoursesPage() {
           canAuthor ? (
             <Button onClick={openCreateModal}>+ Tạo khoá học mới</Button>
           ) : canAdminQuickCreate ? (
-            <Button onClick={() => setCreateOpen(true)} data-testid="create-course-btn">
+            <Button onClick={openAdminCreateModal} data-testid="create-course-btn">
               + Tạo khoá học mới
             </Button>
           ) : undefined
@@ -151,11 +176,10 @@ export default function CoursesPage() {
                     setCat(c);
                     setPage(1);
                   }}
-                  className={`rounded border px-3 py-1.5 text-sm font-medium transition-colors ${
-                    cat === c
-                      ? 'border-primary bg-primary text-white'
-                      : 'border-border-strong bg-white hover:bg-surface'
-                  }`}
+                  className={`rounded border px-3 py-1.5 text-sm font-medium transition-colors ${cat === c
+                    ? 'border-primary bg-primary text-white'
+                    : 'border-border-strong bg-white hover:bg-surface'
+                    }`}
                 >
                   {c}
                 </button>
@@ -199,6 +223,7 @@ export default function CoursesPage() {
             </div>
           </Card>
 
+          {totalCount > 0 && (
           <Card className="border-primary bg-white p-5">
             <Badge color="navy">Chuyên đề tiêu điểm tuần</Badge>
             <h3 className="mt-2 text-lg font-bold">
@@ -212,6 +237,7 @@ export default function CoursesPage() {
               <Button className="mt-3">Xem khoá học</Button>
             </Link>
           </Card>
+          )}
 
           {isLoading ? (
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
@@ -220,6 +246,16 @@ export default function CoursesPage() {
               ))}
             </div>
           ) : items.length === 0 ? (
+            !debouncedQ && cat === 'Tất cả' && level === 'ALL' ? (
+              <EmptyState
+                title="Hiện chưa có khóa học nào."
+                hint={
+                  canAdminQuickCreate || canAuthor
+                    ? 'Bấm "+ Tạo khoá học mới" để tạo khoá học đầu tiên.'
+                    : 'Các khóa học trực tuyến sẽ hiển thị tại đây khi được mở đăng ký.'
+                }
+              />
+            ) : (
             <EmptyState
               title="Không tìm thấy khoá học phù hợp"
               hint="Thử thay đổi từ khoá tìm kiếm, danh mục hoặc trình độ."
@@ -238,10 +274,16 @@ export default function CoursesPage() {
                 </Button>
               }
             />
+            )
           ) : (
-            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">
               {items.map((c) => (
-                <CourseCard key={c.id} course={c} />
+                <CourseCard
+                  key={c.id}
+                  course={c}
+                  enrollment={enrollmentByCourseId.get(c.id) ?? null}
+                  onEdit={isAdminUser ? openAdminEditModal : undefined}
+                />
               ))}
             </div>
           )}
@@ -270,7 +312,20 @@ export default function CoursesPage() {
               {lecturerCourses.map((c) => {
                 const st = (c.status ?? 'DRAFT') as CourseStatus;
                 return (
-                  <Card key={c.id} className="flex flex-col p-5">
+                  <Card key={c.id} className="flex flex-col overflow-hidden p-0">
+                    <Link
+                      to={`/courses/${c.id}`}
+                      className="block aspect-video w-full overflow-hidden border-b border-border bg-slate-100"
+                    >
+                      <CourseThumbnail
+                        src={c.thumbnailUrl}
+                        alt={c.title}
+                        category={c.category}
+                        subtitle={`${c.sections.length} chương · ${c.lessonsCount} bài học`}
+                        className="h-full w-full"
+                      />
+                    </Link>
+                    <div className="flex flex-1 flex-col p-5">
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge color="navy">{c.category}</Badge>
                       <Badge
@@ -314,6 +369,7 @@ export default function CoursesPage() {
                         </Button>
                       )}
                     </div>
+                    </div>
                   </Card>
                 );
               })}
@@ -322,8 +378,12 @@ export default function CoursesPage() {
         </div>
       )}
 
-      {canAdminQuickCreate && (
-        <CreateCourseModal open={createOpen} onClose={() => setCreateOpen(false)} />
+      {isAdminUser && (
+        <CreateCourseModal
+          open={createOpen}
+          onClose={closeAdminModal}
+          initialCourse={editingAdminCourse}
+        />
       )}
       {canAuthor && (
         <LecturerCourseModal

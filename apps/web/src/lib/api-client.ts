@@ -1,6 +1,29 @@
 import type { ApiResponseMeta } from '@devstudy/shared';
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:4000/api/v1';
+const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api/v1';
+
+/**
+ * In Vite dev mode, rewrites local S3/MinIO presigned URLs (`http://localhost:9000/...`
+ * or `http://127.0.0.1:9000/...`) to same-origin `/s3/...` so Vite's dev proxy forwards
+ * them with `Host: localhost:9000` (preserving AWS SigV4 signatures) while avoiding
+ * browser CORS preflight and ngrok HTTPS mixed-content blocks.
+ */
+export function resolveStorageUrl(rawUrl: string): string {
+  if (!import.meta.env.DEV || !rawUrl) return rawUrl;
+  try {
+    const parsed = new URL(rawUrl);
+    if (
+      parsed.protocol === 'http:' &&
+      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') &&
+      parsed.port === '9000'
+    ) {
+      return `/s3${parsed.pathname}${parsed.search}`;
+    }
+  } catch {
+    // Keep original URL if not a valid absolute URL
+  }
+  return rawUrl;
+}
 
 // Token in-memory
 let inMemoryAccessToken: string | null = null;

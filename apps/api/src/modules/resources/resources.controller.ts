@@ -25,6 +25,12 @@ export async function listResourcesHandler(req: Request, res: Response) {
       mine: req.query.mine === 'true',
       saved: req.query.saved === 'true',
       trending: req.query.trending === 'true',
+      sort:
+        req.query.sort === 'most_liked' ||
+        req.query.sort === 'most_downloaded' ||
+        req.query.sort === 'newest'
+          ? req.query.sort
+          : undefined,
       cursor: typeof req.query.cursor === 'string' ? req.query.cursor : undefined,
       page: req.query.page ? parseInt(String(req.query.page), 10) : undefined,
       limit: req.query.limit ? parseInt(String(req.query.limit), 10) : undefined,
@@ -71,6 +77,55 @@ export async function downloadResourceHandler(req: Request, res: Response) {
   }
 }
 
+export async function previewResourceHandler(req: Request, res: Response) {
+  try {
+    const preview = await resourcesService.getResourcePreview(
+      String(req.params.id),
+      req.user ? { userId: req.user.userId, role: req.user.role as Role } : undefined
+    );
+
+    if (preview.isExternal) {
+      return sendSuccess(res, {
+        isExternal: true,
+        externalUrl: preview.externalUrl,
+        fileName: preview.fileName,
+        ext: preview.ext,
+      });
+    }
+
+    const safeFileName = preview.fileName.replace(/["\\\r\n]/g, '_');
+    res.setHeader('Content-Type', preview.contentType);
+    res.setHeader('Content-Disposition', `inline; filename="${safeFileName}"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    if (typeof preview.contentLength === 'number') {
+      res.setHeader('Content-Length', String(preview.contentLength));
+    }
+
+    const body = preview.body as any;
+    if (body && typeof body.pipe === 'function') {
+      body.on('error', () => {
+        if (!res.headersSent) {
+          res.status(502).end();
+        } else {
+          res.end();
+        }
+      });
+      body.pipe(res);
+      return;
+    }
+
+    if (body && typeof body.transformToByteArray === 'function') {
+      const bytes = await body.transformToByteArray();
+      return res.status(200).send(Buffer.from(bytes));
+    }
+
+    return sendError(res, 'Không thể đọc dữ liệu tệp tài liệu', 502, 'STORAGE_STREAM_ERROR');
+  } catch (err) {
+    return handleErr(res, err, 'Lỗi tải bản xem trước tài liệu');
+  }
+}
+
 export async function presignUploadHandler(req: Request, res: Response) {
   try {
     const result = await resourcesService.requestPresignedUpload(req.user!.userId, req.body);
@@ -99,6 +154,15 @@ export async function toggleBookmarkHandler(req: Request, res: Response) {
     return sendSuccess(res, result);
   } catch (err) {
     return handleErr(res, err, 'Lỗi cập nhật bộ sưu tập');
+  }
+}
+
+export async function toggleLikeHandler(req: Request, res: Response) {
+  try {
+    const result = await resourcesService.toggleLike(req.user!.userId, String(req.params.id));
+    return sendSuccess(res, result);
+  } catch (err) {
+    return handleErr(res, err, 'Lỗi cập nhật lượt thích tài liệu');
   }
 }
 

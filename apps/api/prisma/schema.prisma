@@ -100,6 +100,25 @@ enum CourseLevel {
   ADVANCED
 }
 
+enum LessonType {
+  THEORY
+  VIDEO
+  DOCUMENT
+  SLIDE
+  QUIZ
+  CODING
+}
+
+enum CodingMode {
+  ALGORITHM
+  WEB
+}
+
+enum LessonSubmissionKind {
+  QUIZ
+  CODING
+}
+
 enum OrderType {
   COURSE_PURCHASE
   SUBSCRIPTION_UPGRADE
@@ -148,6 +167,7 @@ model User {
   authoredResources Resource[]       @relation("ResourceAuthor")
   reviewedResources Resource[]       @relation("ResourceReviewer")
   collections       Collection[]
+  resourceLikes     ResourceLike[]
   reports           Report[]         @relation("ReportReporter")
   resolvedReports   Report[]         @relation("ReportResolver")
   resourceReviews   ResourceReview[]
@@ -157,6 +177,7 @@ model User {
   reviewedCourses   Course[]           @relation("CourseReviewer")
   enrollments       Enrollment[]
   lessonProgress    LessonProgress[]
+  lessonSubmissions LessonSubmission[]
   courseRatings     CourseRating[]
   certificates      Certificate[]
   orders            Order[]
@@ -257,6 +278,7 @@ model Resource {
   status          ResourceStatus @default(PENDING)
   rejectionReason String?
   downloads       Int            @default(0)
+  likeCount       Int            @default(0)
   rating          Float          @default(0)
   ratingCount     Int            @default(0)
   authorName      String?
@@ -270,10 +292,12 @@ model Resource {
   reviewedBy  User?            @relation("ResourceReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
   tags        ResourceTag[]
   collections Collection[]
+  likes       ResourceLike[]
   reports     Report[]
   reviews     ResourceReview[]
 
   @@index([status, createdAt])
+  @@index([likeCount])
   @@index([topic])
   @@index([type])
   @@index([sourceType])
@@ -317,6 +341,21 @@ model Collection {
   @@unique([userId, resourceId])
   @@index([userId])
   @@map("collections")
+}
+
+model ResourceLike {
+  id         String   @id @default(cuid())
+  userId     String
+  resourceId String
+  createdAt  DateTime @default(now())
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resource Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, resourceId])
+  @@index([resourceId])
+  @@index([userId])
+  @@map("resource_likes")
 }
 
 model Report {
@@ -479,25 +518,107 @@ model Section {
 }
 
 model Lesson {
-  id              String   @id @default(cuid())
+  id              String     @id @default(cuid())
   sectionId       String
   title           String
-  description     String?  @db.Text
-  durationMin     Int      @default(15)
-  orderIndex      Int      @default(0)
-  isFreePreview   Boolean  @default(false)
+  description     String?    @db.Text
+  lessonType      LessonType @default(THEORY)
+  durationMin     Int        @default(15)
+  orderIndex      Int        @default(0)
+  isFreePreview   Boolean    @default(false)
   videoKey        String?
   videoUrl        String?
   attachmentKey   String?
-  contentMarkdown String?  @db.Text
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  slideKey        String?
+  slideUrl        String?
+  contentMarkdown String?    @db.Text
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
 
-  section    Section          @relation(fields: [sectionId], references: [id], onDelete: Cascade)
-  progresses LessonProgress[]
+  section        Section               @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  progresses     LessonProgress[]
+  attachments    LessonAttachment[]
+  quizQuestions  LessonQuizQuestion[]
+  codingExercise LessonCodingExercise?
+  submissions    LessonSubmission[]
 
   @@index([sectionId, orderIndex])
   @@map("lessons")
+}
+
+model LessonAttachment {
+  id         String   @id @default(cuid())
+  lessonId   String
+  title      String
+  fileKey    String?
+  fileUrl    String?
+  fileType   String   @default("PDF")
+  fileSize   Int      @default(0)
+  orderIndex Int      @default(0)
+  createdAt  DateTime @default(now())
+
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@index([lessonId, orderIndex])
+  @@map("lesson_attachments")
+}
+
+model LessonQuizQuestion {
+  id           String   @id @default(cuid())
+  lessonId     String
+  orderIndex   Int      @default(0)
+  prompt       String   @db.Text
+  codeSnippet  String?  @db.Text
+  options      Json
+  correctIndex Int
+  explanation  String?  @db.Text
+  createdAt    DateTime @default(now())
+
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@index([lessonId, orderIndex])
+  @@map("lesson_quiz_questions")
+}
+
+model LessonCodingExercise {
+  id               String     @id @default(cuid())
+  lessonId         String     @unique
+  mode             CodingMode @default(ALGORITHM)
+  problemMarkdown  String     @db.Text
+  allowedLanguages String[]   @default(["cpp", "python", "javascript"])
+  starterCodeByLang Json
+  testCases        Json
+  hints            String[]   @default([])
+  timeLimitSec     Float      @default(2)
+  memoryLimitKb    Int        @default(262144)
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@map("lesson_coding_exercises")
+}
+
+model LessonSubmission {
+  id          String               @id @default(cuid())
+  userId      String
+  lessonId    String
+  kind        LessonSubmissionKind
+  language    String?
+  sourceCode  String?              @db.Text
+  answersJson Json?
+  passedTests Int                  @default(0)
+  totalTests  Int                  @default(0)
+  score       Int                  @default(0)
+  passed      Boolean              @default(false)
+  resultJson  Json?
+  createdAt   DateTime             @default(now())
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@index([userId, lessonId, createdAt])
+  @@map("lesson_submissions")
 }
 
 model Enrollment {

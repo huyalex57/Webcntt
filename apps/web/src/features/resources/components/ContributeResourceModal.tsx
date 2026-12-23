@@ -74,12 +74,12 @@ export function ContributeResourceModal({ open, onClose }: ContributeResourceMod
   } = useForm<ContributeResourceInput>({
     resolver: zodResolver(ContributeResourceSchema),
     defaultValues: {
+      title: '',
+      description: '',
       topic: 'CTDL',
       type: 'SLIDE',
       level: 'INTERMEDIATE',
-      language: 'Tiếng Việt (PDF)',
       fileUrl: '',
-      tags: '',
     },
   });
 
@@ -149,17 +149,16 @@ export function ContributeResourceModal({ open, onClose }: ContributeResourceMod
         setUploadStage('Đang lưu thông tin tài liệu...');
         const ext = selectedFile.name.split('.').pop()?.toUpperCase() || 'PDF';
         await contributeMutation.mutateAsync({
-          title: data.title,
-          description: data.description,
+          title: data.title?.trim() || 'Không có tiêu đề',
+          description: data.description?.trim() ?? '',
           topic: data.topic,
           type: data.type,
           level: data.level ?? 'INTERMEDIATE',
           format: ext,
-          language: data.language,
+          language: 'Tiếng Việt',
           fileKey: presign.fileKey,
           fileSize: selectedFile.size,
           fileHash,
-          tags: data.tags,
         });
 
         toast.push(
@@ -184,15 +183,14 @@ export function ContributeResourceModal({ open, onClose }: ContributeResourceMod
 
     try {
       await contributeMutation.mutateAsync({
-        title: data.title,
-        description: data.description,
+        title: data.title?.trim() || 'Không có tiêu đề',
+        description: data.description?.trim() ?? '',
         topic: data.topic,
         type: data.type,
         level: data.level ?? 'INTERMEDIATE',
         format: 'LINK',
-        language: data.language,
+        language: 'Tiếng Việt',
         url: data.fileUrl.trim(),
-        tags: data.tags,
       });
       toast.push(
         'Đã gửi đóng góp tài liệu thành công! Tài liệu đang ở trạng thái PENDING chờ Moderator phê duyệt.'
@@ -249,7 +247,7 @@ export function ContributeResourceModal({ open, onClose }: ContributeResourceMod
           </button>
         </div>
 
-        <Field label="Tiêu đề tài liệu *">
+        <Field label="Tiêu đề tài liệu">
           <Input
             placeholder="VD: Tổng hợp đề thi cuối kỳ Mạng máy tính 2024 có đáp án"
             {...register('title')}
@@ -288,26 +286,6 @@ export function ContributeResourceModal({ open, onClose }: ContributeResourceMod
                 </option>
               ))}
             </Select>
-          </Field>
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Ngôn ngữ / Định dạng *">
-            <Input
-              placeholder="VD: Tiếng Việt / C++ / PDF"
-              {...register('language')}
-              disabled={busy}
-            />
-            {errors.language && <p className="mt-1 text-xs text-red-600">{errors.language.message}</p>}
-          </Field>
-
-          <Field label="Thẻ tag (phân cách bằng dấu phẩy) *">
-            <Input
-              placeholder="VD: Giữa kỳ, K22, Bách Khoa, Bài tập lớn"
-              {...register('tags')}
-              disabled={busy}
-            />
-            {errors.tags && <p className="mt-1 text-xs text-red-600">{errors.tags.message}</p>}
           </Field>
         </div>
 
@@ -356,7 +334,7 @@ export function ContributeResourceModal({ open, onClose }: ContributeResourceMod
           </Field>
         )}
 
-        <Field label="Mô tả chi tiết nội dung tài liệu *">
+        <Field label="Mô tả chi tiết nội dung tài liệu">
           <Textarea
             rows={3}
             placeholder="Mô tả tóm tắt nội dung tài liệu gồm những phần nào, phù hợp cho đối tượng nào…"

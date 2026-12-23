@@ -21,6 +21,7 @@ import { redis } from '../../config/redis.js';
 import {
   createPresignedDownloadUrl,
   createPresignedUploadUrl,
+  getS3Object,
 } from '../../config/s3.js';
 
 const TRENDING_CACHE_KEY = 'resources:trending:v1';
@@ -75,7 +76,11 @@ type ResourceWithRelations = Prisma.ResourceGetPayload<{
   };
 }>;
 
-function mapResource(r: ResourceWithRelations, bookmarkedSet?: Set<string>): Resource {
+function mapResource(
+  r: ResourceWithRelations,
+  bookmarkedSet?: Set<string>,
+  likedSet?: Set<string>
+): Resource {
   return {
     id: r.id,
     title: r.title,
@@ -90,6 +95,7 @@ function mapResource(r: ResourceWithRelations, bookmarkedSet?: Set<string>): Res
     status: r.status as Resource['status'],
     rejectionReason: r.rejectionReason,
     downloads: r.downloads,
+    likeCount: r.likeCount,
     rating: Number(r.rating.toFixed(1)),
     ratingCount: r.ratingCount,
     fileSize: r.fileSizeLabel || formatBytes(r.fileSize),
@@ -99,6 +105,7 @@ function mapResource(r: ResourceWithRelations, bookmarkedSet?: Set<string>): Res
     tags: r.tags.map((rt) => rt.tag.name),
     uploaderId: r.authorId,
     isBookmarked: bookmarkedSet ? bookmarkedSet.has(r.id) : undefined,
+    isLiked: likedSet ? likedSet.has(r.id) : undefined,
     createdAt: r.createdAt.toISOString().slice(0, 10),
   };
 }
@@ -123,6 +130,7 @@ export interface ListResourcesQuery {
   mine?: boolean;
   saved?: boolean;
   trending?: boolean;
+  sort?: 'newest' | 'most_liked' | 'most_downloaded';
   cursor?: string;
   page?: number;
   limit?: number;
@@ -139,7 +147,7 @@ export async function listResources(query: ListResourcesQuery) {
 
   // Trending cache fast-path (public, no search, no filters, no cursor)
   const isTrendingRequest =
-    query.trending && !q && !query.topic && !query.level && !query.format && !query.type && !sourceFilter && !query.mine && !query.saved && !query.cursor;
+    query.trending && !q && !query.topic && !query.level && !query.format && !query.type && !sourceFilter && !query.mine && !query.saved && !query.cursor && !query.sort;
 
   if (isTrendingRequest) {
     try {
@@ -236,9 +244,14 @@ export async function listResources(query: ListResourcesQuery) {
 
   const total = await prisma.resource.count({ where });
 
-  const orderBy: Prisma.ResourceOrderByWithRelationInput[] = query.trending
-    ? [{ downloads: 'desc' }, { rating: 'desc' }, { createdAt: 'desc' }]
-    : [{ createdAt: 'desc' }, { id: 'desc' }];
+  const orderBy: Prisma.ResourceOrderByWithRelationInput[] =
+    query.sort === 'most_liked'
+      ? [{ likeCount: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }]
+      : query.sort === 'most_downloaded'
+      ? [{ downloads: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }]
+      : query.trending
+      ? [{ downloads: 'desc' }, { rating: 'desc' }, { createdAt: 'desc' }]
+      : [{ createdAt: 'desc' }, { id: 'desc' }];
 
   const findArgs: Prisma.ResourceFindManyArgs = {
     where,
@@ -259,9 +272,9 @@ export async function listResources(query: ListResourcesQuery) {
 
   const rows = (await prisma.resource.findMany(findArgs)) as ResourceWithRelations[];
 
-  // Preserve FTS relevance ranking when q is active and no cursor override
+  // Preserve FTS relevance ranking when q is active and no explicit sort/cursor override
   let orderedRows = rows;
-  if (ftsMatchedIds && !query.cursor) {
+  if (ftsMatchedIds && !query.cursor && (!query.sort || query.sort === 'newest')) {
     const rankOrder = new Map(ftsMatchedIds.map((id, idx) => [id, idx]));
     orderedRows = [...rows].sort(
       (a, b) => (rankOrder.get(a.id) ?? 9999) - (rankOrder.get(b.id) ?? 9999)
@@ -273,18 +286,30 @@ export async function listResources(query: ListResourcesQuery) {
   const nextCursor = hasNext && sliced.length > 0 ? sliced[sliced.length - 1].id : undefined;
 
   let bookmarkedSet: Set<string> | undefined;
+  let likedSet: Set<string> | undefined;
   if (query.viewer && sliced.length > 0) {
-    const bookmarks = await prisma.collection.findMany({
-      where: {
-        userId: query.viewer.userId,
-        resourceId: { in: sliced.map((r) => r.id) },
-      },
-      select: { resourceId: true },
-    });
+    const resourceIds = sliced.map((r) => r.id);
+    const [bookmarks, likes] = await Promise.all([
+      prisma.collection.findMany({
+        where: {
+          userId: query.viewer.userId,
+          resourceId: { in: resourceIds },
+        },
+        select: { resourceId: true },
+      }),
+      prisma.resourceLike.findMany({
+        where: {
+          userId: query.viewer.userId,
+          resourceId: { in: resourceIds },
+        },
+        select: { resourceId: true },
+      }),
+    ]);
     bookmarkedSet = new Set(bookmarks.map((b) => b.resourceId));
+    likedSet = new Set(likes.map((l) => l.resourceId));
   }
 
-  const mapped = sliced.map((r) => mapResource(r, bookmarkedSet));
+  const mapped = sliced.map((r) => mapResource(r, bookmarkedSet, likedSet));
 
   if (isTrendingRequest) {
     try {
@@ -331,14 +356,21 @@ export async function getResourceById(id: string, viewer?: { userId: string; rol
   }
 
   let bookmarkedSet: Set<string> | undefined;
+  let likedSet: Set<string> | undefined;
   if (viewer) {
-    const existing = await prisma.collection.findUnique({
-      where: { userId_resourceId: { userId: viewer.userId, resourceId: r.id } },
-    });
-    bookmarkedSet = existing ? new Set([r.id]) : new Set();
+    const [existingBookmark, existingLike] = await Promise.all([
+      prisma.collection.findUnique({
+        where: { userId_resourceId: { userId: viewer.userId, resourceId: r.id } },
+      }),
+      prisma.resourceLike.findUnique({
+        where: { userId_resourceId: { userId: viewer.userId, resourceId: r.id } },
+      }),
+    ]);
+    bookmarkedSet = existingBookmark ? new Set([r.id]) : new Set();
+    likedSet = existingLike ? new Set([r.id]) : new Set();
   }
 
-  return mapResource(r, bookmarkedSet);
+  return mapResource(r, bookmarkedSet, likedSet);
 }
 
 export async function getResourceDownloadUrl(id: string, viewer: { userId: string; role: Role }) {
@@ -390,6 +422,92 @@ export async function getResourceDownloadUrl(id: string, viewer: { userId: strin
     status: 404,
     code: 'FILE_NOT_FOUND',
     message: 'Tài liệu này chưa có tệp đính kèm hoặc liên kết tải xuống',
+  };
+}
+
+const PREVIEW_MIME_BY_EXT: Record<string, string> = {
+  pdf: 'application/pdf',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  doc: 'application/msword',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  txt: 'text/plain; charset=utf-8',
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+};
+
+export async function getResourcePreview(
+  id: string,
+  viewer?: { userId: string; role: Role }
+) {
+  const r = await prisma.resource.findUnique({ where: { id } });
+
+  if (!r) {
+    throw { status: 404, code: 'RESOURCE_NOT_FOUND', message: 'Không tìm thấy tài liệu' };
+  }
+
+  const isModOrAdmin = viewer?.role === Role.MODERATOR || viewer?.role === Role.ADMIN;
+  if (
+    r.status !== ResourceStatus.PUBLISHED &&
+    !isModOrAdmin &&
+    (!viewer || r.authorId !== viewer.userId)
+  ) {
+    throw {
+      status: 403,
+      code: 'RESOURCE_NOT_PUBLISHED',
+      message: 'Tài liệu chưa được duyệt nên không thể xem trước',
+    };
+  }
+
+  if (r.fileKey) {
+    let s3Obj;
+    try {
+      s3Obj = await getS3Object(r.fileKey);
+    } catch (err: any) {
+      const statusCode = err?.$metadata?.httpStatusCode;
+      if (statusCode === 404 || err?.name === 'NoSuchKey' || err?.name === 'NotFound') {
+        throw {
+          status: 404,
+          code: 'FILE_NOT_FOUND',
+          message: 'Không tìm thấy tệp tài liệu trong kho lưu trữ',
+        };
+      }
+      throw {
+        status: 502,
+        code: 'STORAGE_UNAVAILABLE',
+        message: 'Không thể đọc tệp từ kho lưu trữ S3/MinIO lúc này',
+      };
+    }
+
+    const fileName = r.fileKey.split('/').pop() || r.title;
+    const ext = fileName.includes('.')
+      ? fileName.split('.').pop()!.toLowerCase()
+      : (r.format || '').toLowerCase();
+    const contentType = PREVIEW_MIME_BY_EXT[ext] || s3Obj.contentType || 'application/octet-stream';
+
+    return {
+      isExternal: false as const,
+      fileName,
+      ext,
+      contentType,
+      contentLength: s3Obj.contentLength,
+      body: s3Obj.body,
+    };
+  }
+
+  if (r.url) {
+    return {
+      isExternal: true as const,
+      externalUrl: r.url,
+      fileName: r.title,
+      ext: (r.format || '').toLowerCase(),
+    };
+  }
+
+  throw {
+    status: 404,
+    code: 'FILE_NOT_FOUND',
+    message: 'Tài liệu này chưa có tệp đính kèm để xem trước',
   };
 }
 
@@ -472,8 +590,8 @@ export async function createResource(
   const created = await prisma.$transaction(async (tx) => {
     const resource = await tx.resource.create({
       data: {
-        title: body.title,
-        description: body.description,
+        title: body.title?.trim() || 'Không có tiêu đề',
+        description: body.description?.trim() ?? '',
         topic: body.topic as ResourceTopic,
         type: body.type as ResourceType,
         level: (body.level ?? 'INTERMEDIATE') as ResourceLevel,
@@ -538,6 +656,45 @@ export async function toggleBookmark(userId: string, resourceId: string) {
   return { resourceId, bookmarked: true };
 }
 
+export async function toggleLike(userId: string, resourceId: string) {
+  const result = await prisma.$transaction(async (tx) => {
+    const resource = await tx.resource.findUnique({
+      where: { id: resourceId },
+      select: { id: true, status: true, authorId: true },
+    });
+    if (!resource) {
+      throw { status: 404, code: 'RESOURCE_NOT_FOUND', message: 'Không tìm thấy tài liệu' };
+    }
+
+    const existing = await tx.resourceLike.findUnique({
+      where: { userId_resourceId: { userId, resourceId } },
+      select: { id: true },
+    });
+
+    let liked: boolean;
+    if (existing) {
+      await tx.resourceLike.delete({ where: { id: existing.id } });
+      liked = false;
+    } else {
+      await tx.resourceLike.create({
+        data: { userId, resourceId },
+      });
+      liked = true;
+    }
+
+    const likeCount = await tx.resourceLike.count({ where: { resourceId } });
+    await tx.resource.update({
+      where: { id: resourceId },
+      data: { likeCount },
+    });
+
+    return { resourceId, liked, likeCount };
+  });
+
+  await invalidateTrendingCache();
+  return result;
+}
+
 export async function listBookmarks(userId: string) {
   const collections = await prisma.collection.findMany({
     where: { userId },
@@ -552,8 +709,18 @@ export async function listBookmarks(userId: string) {
     },
   });
 
-  const bookmarkedSet = new Set(collections.map((c) => c.resourceId));
-  return collections.map((c) => mapResource(c.resource, bookmarkedSet));
+  const resourceIds = collections.map((c) => c.resourceId);
+  const likes =
+    resourceIds.length > 0
+      ? await prisma.resourceLike.findMany({
+          where: { userId, resourceId: { in: resourceIds } },
+          select: { resourceId: true },
+        })
+      : [];
+
+  const bookmarkedSet = new Set(resourceIds);
+  const likedSet = new Set(likes.map((l) => l.resourceId));
+  return collections.map((c) => mapResource(c.resource, bookmarkedSet, likedSet));
 }
 
 export async function listResourceReviews(resourceId: string): Promise<ResourceComment[]> {

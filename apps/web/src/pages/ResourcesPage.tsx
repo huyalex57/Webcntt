@@ -8,6 +8,7 @@ import {
   ContributeResourceModal,
   ResourceCard,
   ResourceFilterBar,
+  type ResourceSortOption,
 } from '../features/resources/components';
 import { Button, EmptyState, PageHeader, Pagination, SkeletonCard, Tabs } from '../components/ui';
 import { FEATURE_FLAGS } from '../lib/features';
@@ -23,6 +24,7 @@ export default function ResourcesPage() {
   const [topic, setTopic] = useState(() => searchParams.get('topic') || '');
   const [type, setType] = useState(() => searchParams.get('type') || '');
   const [source, setSource] = useState(() => searchParams.get('source') || '');
+  const [sort, setSort] = useState<ResourceSortOption>('newest');
   const [page, setPage] = useState(1);
   const [contributeOpen, setContributeOpen] = useState(false);
 
@@ -40,12 +42,13 @@ export default function ResourcesPage() {
       topic: topic || undefined,
       type: type || undefined,
       source: source || undefined,
+      sort: sort !== 'newest' ? sort : undefined,
       mine: activeTab === 'mine' ? true : undefined,
       saved: activeTab === 'saved' ? true : undefined,
       page,
       limit: PAGE_SIZE,
     }),
-    [q, topic, type, source, activeTab, page]
+    [q, topic, type, source, sort, activeTab, page]
   );
 
   const shouldQuery = activeTab === 'all' || Boolean(user);
@@ -58,7 +61,13 @@ export default function ResourcesPage() {
   const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
 
   const handleFilterChange = useCallback(
-    (updates: { q?: string; topic?: string; type?: string; source?: string }) => {
+    (updates: {
+      q?: string;
+      topic?: string;
+      type?: string;
+      source?: string;
+      sort?: ResourceSortOption;
+    }) => {
       if (updates.q !== undefined) setQ(updates.q);
       if (updates.topic !== undefined) {
         setTopic(updates.topic);
@@ -69,6 +78,7 @@ export default function ResourcesPage() {
       }
       if (updates.type !== undefined) setType(updates.type);
       if (updates.source !== undefined) setSource(updates.source);
+      if (updates.sort !== undefined) setSort(updates.sort);
       setPage(1);
     },
     [searchParams, setSearchParams]
@@ -119,6 +129,7 @@ export default function ResourcesPage() {
         topic={topic}
         type={type}
         source={source}
+        sort={sort}
         totalCount={totalCount}
         onFilterChange={handleFilterChange}
       />
@@ -141,6 +152,8 @@ export default function ResourcesPage() {
               ? 'Bạn chưa đóng góp tài liệu nào'
               : activeTab === 'saved'
               ? 'Bộ sưu tập của bạn đang trống'
+              : !q && !topic && !type && !source
+              ? 'Hiện chưa có tài liệu nào.'
               : 'Không tìm thấy tài liệu phù hợp'
           }
           hint={
@@ -148,6 +161,10 @@ export default function ResourcesPage() {
               ? 'Hãy chia sẻ đề thi, giáo trình hoặc slide để hỗ trợ cộng đồng sinh viên CNTT.'
               : activeTab === 'saved'
               ? 'Nhấn "Lưu vào bộ sưu tập" trên các tài liệu bạn muốn xem lại sau.'
+              : !q && !topic && !type && !source
+              ? user
+                ? 'Hãy là người đầu tiên đóng góp tài liệu học tập cho cộng đồng sinh viên CNTT.'
+                : 'Dữ liệu tài liệu sẽ hiển thị tại đây khi được đăng tải.'
               : 'Thử thay đổi từ khoá hoặc xoá các bộ lọc đang chọn.'
           }
           action={

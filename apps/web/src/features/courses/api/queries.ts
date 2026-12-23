@@ -11,17 +11,23 @@ import type {
   CreateSectionBody,
   Enrollment,
   Lesson,
+  LessonCodeExecutionResponse,
   LessonDetail,
   LessonPresignUploadBody,
   Order,
   PaymentProvider,
+  RunLessonCodeBody,
   Section,
+  SubmitLessonCodeBody,
+  SubmitLessonQuizBody,
+  SubmitLessonQuizResponse,
+  UpdateAdminCourseBody,
   UpdateCourseBody,
 } from '@devstudy/shared';
-import { apiClient, apiClientWithMeta } from '../../../lib/api-client';
+import { apiClient, apiClientWithMeta, resolveStorageUrl } from '../../../lib/api-client';
 import * as mockApi from '../../../lib/api';
 import { useOptionalAuth } from '../../auth/AuthContext';
-import { createAdminCourse } from './client';
+import { createAdminCourse, updateAdminCourse } from './client';
 
 const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
 
@@ -106,7 +112,7 @@ export function uploadCourseAssetToPresignedUrl(
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open('PUT', uploadUrl, true);
+    xhr.open('PUT', resolveStorageUrl(uploadUrl), true);
     xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
 
     xhr.upload.onprogress = (event) => {
@@ -250,6 +256,78 @@ export function useCompleteLesson(courseId: string) {
       if (vars.lessonId) {
         qc.invalidateQueries({ queryKey: ['courses-paginated'] });
       }
+    },
+  });
+}
+
+export function useSubmitLessonQuiz(courseId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      lessonId,
+      body,
+    }: {
+      lessonId: string;
+      body: SubmitLessonQuizBody;
+    }) => {
+      return apiClient<SubmitLessonQuizResponse>(
+        `/courses/${courseId}/lessons/${lessonId}/quiz-submit`,
+        {
+          method: 'POST',
+          body: JSON.stringify(body),
+        }
+      );
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['course'] });
+      qc.invalidateQueries({ queryKey: ['enrollments'] });
+      qc.invalidateQueries({ queryKey: ['lesson-access'] });
+    },
+  });
+}
+
+export function useRunLessonCode(courseId: string) {
+  return useMutation({
+    mutationFn: async ({
+      lessonId,
+      body,
+    }: {
+      lessonId: string;
+      body: RunLessonCodeBody;
+    }) => {
+      return apiClient<LessonCodeExecutionResponse>(
+        `/courses/${courseId}/lessons/${lessonId}/code-run`,
+        {
+          method: 'POST',
+          body: JSON.stringify(body),
+        }
+      );
+    },
+  });
+}
+
+export function useSubmitLessonCode(courseId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      lessonId,
+      body,
+    }: {
+      lessonId: string;
+      body: SubmitLessonCodeBody;
+    }) => {
+      return apiClient<LessonCodeExecutionResponse>(
+        `/courses/${courseId}/lessons/${lessonId}/code-submit`,
+        {
+          method: 'POST',
+          body: JSON.stringify(body),
+        }
+      );
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['course'] });
+      qc.invalidateQueries({ queryKey: ['enrollments'] });
+      qc.invalidateQueries({ queryKey: ['lesson-access'] });
     },
   });
 }
@@ -423,6 +501,28 @@ export function useCreateAdminCourse() {
       qc.setQueryData(['course', created.id], created);
       qc.invalidateQueries({ queryKey: ['courses'] });
       qc.invalidateQueries({ queryKey: ['courses-paginated'] });
+      qc.invalidateQueries({ queryKey: ['admin-courses'] });
+      qc.invalidateQueries({ queryKey: ['lecturer-courses'] });
+    },
+  });
+}
+
+export function useUpdateAdminCourse() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      courseId,
+      payload,
+    }: {
+      courseId: string;
+      payload: UpdateAdminCourseBody;
+    }) => updateAdminCourse(courseId, payload),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['courses'] });
+      qc.invalidateQueries({ queryKey: ['courses-paginated'] });
+      qc.invalidateQueries({ queryKey: ['course'] });
+      qc.invalidateQueries({ queryKey: ['admin-courses'] });
+      qc.invalidateQueries({ queryKey: ['lecturer-courses'] });
     },
   });
 }

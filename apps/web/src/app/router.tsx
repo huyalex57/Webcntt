@@ -18,6 +18,7 @@ const ResourcesPage = lazy(() => import('../pages/ResourcesPage'));
 const ResourceDetailPage = lazy(() => import('../pages/ResourceDetailPage'));
 const CoursesPage = lazy(() => import('../pages/CoursesPage'));
 const CourseDetailPage = lazy(() => import('../pages/CourseDetailPage'));
+const CourseLearnPage = lazy(() => import('../pages/CourseLearnPage'));
 const MyCoursesPage = lazy(() => import('../pages/MyCoursesPage'));
 const PracticePage = lazy(() => import('../pages/PracticePage'));
 const PlaygroundPage = lazy(() => import('../pages/PlaygroundPage'));
@@ -94,6 +95,22 @@ const routes: RouteObject[] = [
         ),
       },
     ],
+  },
+  {
+    path: '/courses/:id/learn',
+    element: (
+      <Suspense fallback={<LoadingFallback />}>
+        <CourseLearnPage />
+      </Suspense>
+    ),
+  },
+  {
+    path: '/courses/:id/learn/:lessonId',
+    element: (
+      <Suspense fallback={<LoadingFallback />}>
+        <CourseLearnPage />
+      </Suspense>
+    ),
   },
   {
     element: <AppLayout />,

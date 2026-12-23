@@ -30,7 +30,8 @@ export function ResourceCard({ resource: r }: ResourceCardProps) {
         ))}
       </div>
       <p className="mt-3 text-xs text-slate-500">
-        ★ {r.rating} ({r.ratingCount}) · ↓ {r.downloads.toLocaleString('vi-VN')} · {r.fileSize} · {r.author}
+        👍 {(r.likeCount ?? 0).toLocaleString('vi-VN')} · ★ {r.rating} ({r.ratingCount}) · ↓{' '}
+        {r.downloads.toLocaleString('vi-VN')} · {r.fileSize} · {r.author}
       </p>
       <div className="mt-3 flex gap-2">
         <Link to={`/resources/${r.id}`}>

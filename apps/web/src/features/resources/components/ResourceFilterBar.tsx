@@ -9,13 +9,22 @@ import { Card } from '../../../components/ui/Card';
 import { Input } from '../../../components/ui/Input';
 import { Select } from '../../../components/ui/Select';
 
+export type ResourceSortOption = 'newest' | 'most_liked' | 'most_downloaded';
+
 export interface ResourceFilterBarProps {
   q: string;
   topic: string;
   type: string;
   source: string;
+  sort?: ResourceSortOption;
   totalCount: number;
-  onFilterChange: (filters: { q?: string; topic?: string; type?: string; source?: string }) => void;
+  onFilterChange: (filters: {
+    q?: string;
+    topic?: string;
+    type?: string;
+    source?: string;
+    sort?: ResourceSortOption;
+  }) => void;
 }
 
 export function ResourceFilterBar({
@@ -23,6 +32,7 @@ export function ResourceFilterBar({
   topic,
   type,
   source,
+  sort = 'newest',
   totalCount,
   onFilterChange,
 }: ResourceFilterBarProps) {
@@ -42,16 +52,16 @@ export function ResourceFilterBar({
     return () => clearTimeout(timer);
   }, [searchTerm, q, onFilterChange]);
 
-  const hasActiveFilters = Boolean(q || topic || type || source);
+  const hasActiveFilters = Boolean(q || topic || type || source || sort !== 'newest');
 
   const clearAllFilters = () => {
     setSearchTerm('');
-    onFilterChange({ q: '', topic: '', type: '', source: '' });
+    onFilterChange({ q: '', topic: '', type: '', source: '', sort: 'newest' });
   };
 
   return (
     <Card className="mb-4 p-4">
-      <div className="grid gap-3 md:grid-cols-4">
+      <div className="grid gap-3 md:grid-cols-5">
         <div className="relative">
           <Input
             placeholder="Tìm kiếm tài liệu… (tiêu đề, thẻ tag, môn học)"
@@ -106,6 +116,16 @@ export function ResourceFilterBar({
           <option value="OFFICIAL">Chính quy khoa CNTT</option>
           <option value="COMMUNITY">Cộng đồng sinh viên</option>
           <option value="LECTURER">Giảng viên chia sẻ</option>
+        </Select>
+
+        <Select
+          value={sort}
+          onChange={(e) => onFilterChange({ sort: e.target.value as ResourceSortOption })}
+          aria-label="Sắp xếp tài liệu"
+        >
+          <option value="newest">Sắp xếp: Mới nhất</option>
+          <option value="most_liked">Nhiều lượt thích nhất</option>
+          <option value="most_downloaded">Lượt tải nhiều nhất</option>
         </Select>
       </div>
 

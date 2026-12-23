@@ -35,18 +35,12 @@ declare global {
   }
 }
 
-declare global {
-  namespace Express {
-    interface Request {
-      quota?: {
-        feature: QuotaFeature;
-        used: number;
-        limit: number;
-        remaining: number;
-      };
-    }
-  }
-}
+const VN_DATE_FORMATTER = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Ho_Chi_Minh',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
 
 const QUOTA_LIMITS: Record<QuotaFeature, { FREE: number; PREMIUM: number }> = {
   ai_questions: {
@@ -64,7 +58,7 @@ const QUOTA_LIMITS: Record<QuotaFeature, { FREE: number; PREMIUM: number }> = {
 };
 
 export function getQuotaRedisKey(feature: QuotaFeature, userId: string): string {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = VN_DATE_FORMATTER.format(new Date());
   return `quota:${feature}:${userId}:${today}`;
 }
 

@@ -77,33 +77,35 @@ app.get('/ready', async (req, res) => {
   }
 });
 
-// Demo Verification Endpoints for Role & Plan Gating
-app.get(
-  '/api/v1/test/lecturer-only',
-  requireAuth,
-  requireRole('LECTURER', 'ADMIN'),
-  (req, res) => {
-    return sendSuccess(res, { message: 'Chào mừng Giảng viên', user: req.user });
-  }
-);
+// Demo Verification Endpoints for Role & Plan Gating (disabled in production)
+if (env.NODE_ENV !== 'production') {
+  app.get(
+    '/api/v1/test/lecturer-only',
+    requireAuth,
+    requireRole('LECTURER', 'ADMIN'),
+    (req, res) => {
+      return sendSuccess(res, { message: 'Chào mừng Giảng viên', user: req.user });
+    }
+  );
 
-app.get(
-  '/api/v1/test/premium-only',
-  requireAuth,
-  requirePlan(PlanTier.PREMIUM),
-  (req, res) => {
-    return sendSuccess(res, { message: 'Chào mừng Hội viên Premium', user: req.user });
-  }
-);
+  app.get(
+    '/api/v1/test/premium-only',
+    requireAuth,
+    requirePlan(PlanTier.PREMIUM),
+    (req, res) => {
+      return sendSuccess(res, { message: 'Chào mừng Hội viên Premium', user: req.user });
+    }
+  );
 
-app.get(
-  '/api/v1/test/ai-quota',
-  requireAuth,
-  checkQuota('ai_questions'),
-  (req, res) => {
-    return sendSuccess(res, { message: 'AI sinh câu hỏi thành công' });
-  }
-);
+  app.get(
+    '/api/v1/test/ai-quota',
+    requireAuth,
+    checkQuota('ai_questions'),
+    (req, res) => {
+      return sendSuccess(res, { message: 'AI sinh câu hỏi thành công' });
+    }
+  );
+}
 
 // API Routes
 app.use('/api/v1/auth', authRouter);

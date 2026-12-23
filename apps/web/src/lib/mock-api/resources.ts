@@ -12,70 +12,7 @@ export interface ResourceFilter {
 }
 
 // In-memory comments store
-const COMMENTS: Record<string, ResourceComment[]> = {
-  'res-ctdl-120': [
-    {
-      id: 'c1',
-      resourceId: 'res-ctdl-120',
-      author: 'Nguyễn Đức Huy',
-      userRole: 'STUDENT',
-      content: 'Tài liệu giải thích thuật toán Dijkstra và Quy hoạch động rất chi tiết, có code đối chứng C++ và Python cực dễ hiểu!',
-      rating: 5,
-      createdAt: '2026-09-10 14:30',
-      replies: [
-        {
-          id: 'c1-1',
-          resourceId: 'res-ctdl-120',
-          author: 'TS. Trần Minh Tuấn',
-          userRole: 'LECTURER',
-          content: 'Cảm ơn em đã đánh giá! Thầy sẽ bổ sung thêm chuyên đề Segment Tree & Fenwick Tree trong bản cập nhật giữa học kỳ nhé.',
-          createdAt: '2026-09-11 09:15',
-        },
-      ],
-    },
-    {
-      id: 'c2',
-      resourceId: 'res-ctdl-120',
-      author: 'Trần Thị Linh',
-      userRole: 'STUDENT',
-      content: 'Bộ test case cây nhị phân cân bằng giúp mình debug bài lab trên Judge0 đạt 100/100 điểm, rất đáng lưu vào bộ sưu tập.',
-      rating: 5,
-      createdAt: '2026-09-15 20:00',
-    },
-  ],
-  'res-sql-cheatsheet': [
-    {
-      id: 'c3',
-      resourceId: 'res-sql-cheatsheet',
-      author: 'Trần Thị Linh',
-      userRole: 'STUDENT',
-      content: 'Phần phân tích EXPLAIN ANALYZE và Covering Index áp dụng ngay được vào đồ án môn CSDL PostgreSQL.',
-      rating: 5,
-      createdAt: '2026-10-05 16:20',
-      replies: [
-        {
-          id: 'c3-1',
-          resourceId: 'res-sql-cheatsheet',
-          author: 'ThS. Tạ Quang Bảo',
-          userRole: 'LECTURER',
-          content: 'Các em chú ý thêm phần thứ tự cột trong Composite Index (Leftmost Prefix Rule) ở trang 3 nhé.',
-          createdAt: '2026-10-06 08:45',
-        },
-      ],
-    },
-  ],
-  'res-web-fullstack': [
-    {
-      id: 'c4',
-      resourceId: 'res-web-fullstack',
-      author: 'Nguyễn Đức Huy',
-      userRole: 'STUDENT',
-      content: 'Sơ đồ luồng JWT Access Token in-memory kết hợp Refresh Token Rotation httpOnly cookie giải thích rất rõ ràng.',
-      rating: 5,
-      createdAt: '2026-10-14 21:10',
-    },
-  ],
-};
+const COMMENTS: Record<string, ResourceComment[]> = {};
 
 export async function listResources(f: ResourceFilter = {}): Promise<Resource[]> {
   await delay();
@@ -111,20 +48,21 @@ export async function contributeResource(
   await delay(500);
   const newRes: Resource = {
     id: `r-${Date.now()}`,
-    title: input.title,
-    description: input.description,
+    title: input.title?.trim() || 'Không có tiêu đề',
+    description: input.description?.trim() ?? '',
     topic: input.topic,
     type: input.type,
-    language: input.language,
+    language: input.language || 'Tiếng Việt',
     author: input.author,
     source: 'COMMUNITY',
     status: 'PENDING',
     downloads: 0,
+    likeCount: 0,
     rating: 5.0,
     ratingCount: 1,
     fileSize: '15.4 MB',
     fileUrl: input.fileUrl,
-    tags: input.tags.split(',').map((t) => t.trim()).filter(Boolean),
+    tags: (input.tags ?? '').split(',').map((t) => t.trim()).filter(Boolean),
     uploaderId: input.uploaderId,
     createdAt: new Date().toISOString().slice(0, 10),
   };

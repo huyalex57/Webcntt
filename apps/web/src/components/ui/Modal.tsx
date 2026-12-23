@@ -5,7 +5,7 @@ export interface ModalProps {
   onClose: () => void;
   title: string;
   children: ReactNode;
-  maxWidth?: 'sm' | 'md' | 'lg' | 'xl' | '2xl';
+  maxWidth?: 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '5xl';
 }
 
 export function Modal({ open, onClose, title, children, maxWidth = 'lg' }: ModalProps) {
@@ -32,6 +32,7 @@ export function Modal({ open, onClose, title, children, maxWidth = 'lg' }: Modal
     lg: 'max-w-lg',
     xl: 'max-w-xl',
     '2xl': 'max-w-2xl',
+    '5xl': 'max-w-5xl',
   };
 
   return (

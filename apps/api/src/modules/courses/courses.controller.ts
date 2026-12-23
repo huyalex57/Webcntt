@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { Role } from '@prisma/client';
 import * as coursesService from './courses.service.js';
+import * as coursesLearnService from './courses-learn.service.js';
 import { sendError, sendSuccess } from '../../utils/response.js';
 
 function handleControllerError(res: Response, err: any, fallbackMessage: string) {
@@ -51,6 +52,56 @@ export async function createAdminCourseHandler(req: Request, res: Response) {
   }
 }
 
+export async function updateAdminCourseHandler(req: Request, res: Response) {
+  try {
+    if (!req.user) {
+      return sendError(res, 'Yêu cầu đăng nhập', 401, 'UNAUTHORIZED');
+    }
+
+    const data = await coursesService.updateAdminCourse(
+      String(req.params.id),
+      req.user.userId,
+      req.body,
+      {
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent'),
+      }
+    );
+    return sendSuccess(res, data, 200);
+  } catch (err: any) {
+    return handleControllerError(res, err, 'Không thể cập nhật khoá học');
+  }
+}
+
+export async function presignAdminLessonFileHandler(req: Request, res: Response) {
+  try {
+    if (!req.user) {
+      return sendError(res, 'Yêu cầu đăng nhập', 401, 'UNAUTHORIZED');
+    }
+
+    const data = await coursesService.presignAdminLessonFile(req.user.userId, req.body);
+    return sendSuccess(res, data, 200);
+  } catch (err: any) {
+    return handleControllerError(res, err, 'Không thể tạo liên kết tải lên tệp bài học');
+  }
+}
+
+export async function downloadAdminLessonFileHandler(req: Request, res: Response) {
+  try {
+    if (!req.user) {
+      return sendError(res, 'Yêu cầu đăng nhập', 401, 'UNAUTHORIZED');
+    }
+
+    const fileKey = typeof req.query.fileKey === 'string' ? req.query.fileKey : '';
+    const fileName = typeof req.query.fileName === 'string' ? req.query.fileName : undefined;
+    const inline = req.query.inline === 'true';
+    const data = await coursesService.getAdminLessonFileDownloadUrl(fileKey, fileName, inline);
+    return sendSuccess(res, data, 200);
+  } catch (err: any) {
+    return handleControllerError(res, err, 'Không thể tạo liên kết tải tệp bài học');
+  }
+}
+
 export async function getCourseHandler(req: Request, res: Response) {
   try {
     const data = await coursesService.getCourseById(
@@ -75,6 +126,107 @@ export async function getLessonAccessHandler(req: Request, res: Response) {
     return sendSuccess(res, data);
   } catch (err: any) {
     return handleControllerError(res, err, 'Không thể truy cập nội dung bài giảng');
+  }
+}
+
+export async function getLessonAssetHandler(req: Request, res: Response) {
+  try {
+    const courseId = req.enrollmentAccess?.courseId || String(req.params.id);
+    const attachmentId =
+      typeof req.query.attachmentId === 'string' ? req.query.attachmentId : undefined;
+    const kind =
+      req.query.kind === 'slide' || req.query.kind === 'attachment'
+        ? req.query.kind
+        : undefined;
+
+    const asset = await coursesLearnService.getLessonAssetStream(
+      courseId,
+      String(req.params.lessonId),
+      { attachmentId, kind }
+    );
+
+    if (asset.isExternal) {
+      return sendSuccess(res, {
+        isExternal: true,
+        externalUrl: asset.externalUrl,
+        fileName: asset.fileName,
+        ext: asset.ext,
+      });
+    }
+
+    const safeFileName = asset.fileName.replace(/["\\\r\n]/g, '_');
+    res.setHeader('Content-Type', asset.contentType);
+    res.setHeader('Content-Disposition', `inline; filename="${safeFileName}"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    if (typeof asset.contentLength === 'number') {
+      res.setHeader('Content-Length', String(asset.contentLength));
+    }
+
+    const body = asset.body as any;
+    if (body && typeof body.pipe === 'function') {
+      body.on('error', () => {
+        if (!res.headersSent) res.status(502).end();
+        else res.end();
+      });
+      body.pipe(res);
+      return;
+    }
+
+    if (body && typeof body.transformToByteArray === 'function') {
+      const bytes = await body.transformToByteArray();
+      return res.status(200).send(Buffer.from(bytes));
+    }
+
+    return sendError(res, 'Không thể đọc dữ liệu tệp bài giảng', 502, 'STORAGE_STREAM_ERROR');
+  } catch (err: any) {
+    return handleControllerError(res, err, 'Không thể tải tài liệu bài giảng');
+  }
+}
+
+export async function submitLessonQuizHandler(req: Request, res: Response) {
+  try {
+    const courseId = req.enrollmentAccess?.courseId || String(req.params.id);
+    const data = await coursesLearnService.submitLessonQuiz(
+      req.user!.userId,
+      req.user!.role as Role,
+      courseId,
+      String(req.params.lessonId),
+      req.body
+    );
+    return sendSuccess(res, data);
+  } catch (err: any) {
+    return handleControllerError(res, err, 'Không thể chấm bài tập trắc nghiệm');
+  }
+}
+
+export async function runLessonCodeHandler(req: Request, res: Response) {
+  try {
+    const courseId = req.enrollmentAccess?.courseId || String(req.params.id);
+    const data = await coursesLearnService.runLessonCode(
+      courseId,
+      String(req.params.lessonId),
+      req.body
+    );
+    return sendSuccess(res, data);
+  } catch (err: any) {
+    return handleControllerError(res, err, 'Không thể chạy mã nguồn');
+  }
+}
+
+export async function submitLessonCodeHandler(req: Request, res: Response) {
+  try {
+    const courseId = req.enrollmentAccess?.courseId || String(req.params.id);
+    const data = await coursesLearnService.submitLessonCode(
+      req.user!.userId,
+      req.user!.role as Role,
+      courseId,
+      String(req.params.lessonId),
+      req.body
+    );
+    return sendSuccess(res, data);
+  } catch (err: any) {
+    return handleControllerError(res, err, 'Không thể nộp bài lập trình');
   }
 }
 

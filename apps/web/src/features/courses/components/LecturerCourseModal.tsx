@@ -29,6 +29,7 @@ import { Modal } from '../../../components/ui/Modal';
 import { Select } from '../../../components/ui/Select';
 import { Tabs } from '../../../components/ui/Tabs';
 import { Textarea } from '../../../components/ui/Textarea';
+import { CourseThumbnail } from './CourseThumbnail';
 
 const ALLOWED_ASSET_MIMES = [
   'video/mp4',
@@ -73,6 +74,7 @@ export function LecturerCourseModal({
   // Course metadata form state
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
+  const [thumbnailUrl, setThumbnailUrl] = useState('');
   const [category, setCategory] = useState<string>(COURSE_CATEGORIES[0]);
   const [level, setLevel] = useState<CourseLevel>('INTERMEDIATE');
   const [price, setPrice] = useState('299000');
@@ -111,6 +113,7 @@ export function LecturerCourseModal({
       setCourseId(initialCourse.id);
       setTitle(initialCourse.title);
       setDescription(initialCourse.description);
+      setThumbnailUrl(initialCourse.thumbnailUrl ?? '');
       setCategory(initialCourse.category || COURSE_CATEGORIES[0]);
       setLevel(initialCourse.levelCode || 'INTERMEDIATE');
       setPrice(String(initialCourse.price ?? 0));
@@ -124,6 +127,7 @@ export function LecturerCourseModal({
       setCourseId('');
       setTitle('');
       setDescription('');
+      setThumbnailUrl('');
       setCategory(COURSE_CATEGORIES[0]);
       setLevel('INTERMEDIATE');
       setPrice('299000');
@@ -167,9 +171,15 @@ export function LecturerCourseModal({
 
     const parsedPrice = Math.max(0, parseInt(price, 10) || 0);
     const parsedOriginal = Math.max(parsedPrice, parseInt(originalPrice, 10) || parsedPrice);
+    const trimmedThumbnail = thumbnailUrl.trim();
     const payload = {
       title: title.trim(),
       description: description.trim(),
+      ...(courseId
+        ? { thumbnailUrl: trimmedThumbnail }
+        : trimmedThumbnail
+          ? { thumbnailUrl: trimmedThumbnail }
+          : {}),
       category,
       level,
       price: parsedPrice,
@@ -410,6 +420,27 @@ export function LecturerCourseModal({
                 disabled={isLockedForReview}
                 placeholder="Mô tả mục tiêu đầu ra, công nghệ sử dụng và đối tượng sinh viên phù hợp…"
               />
+            </Field>
+            <Field label="Ảnh đại diện khoá học">
+              <Input
+                name="thumbnailUrl"
+                type="url"
+                value={thumbnailUrl}
+                onChange={(e) => setThumbnailUrl(e.target.value)}
+                disabled={isLockedForReview}
+                placeholder="https://example.com/course-thumbnail.jpg (để trống để dùng ảnh mặc định)"
+              />
+              <div className="mt-2 aspect-video w-full overflow-hidden rounded-lg border border-border bg-slate-100">
+                <CourseThumbnail
+                  src={thumbnailUrl}
+                  alt={title.trim() || 'Xem trước ảnh đại diện khoá học'}
+                  category={category}
+                  emptyHint="Chưa nhập ảnh đại diện — sẽ hiển thị ảnh dự phòng 16:9"
+                  errorHint="Không tải được ảnh từ liên kết này — đang hiển thị ảnh dự phòng"
+                  subtitle={title.trim() || 'Khung xem trước tỷ lệ 16:9'}
+                  className="h-full w-full"
+                />
+              </div>
             </Field>
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Danh mục">

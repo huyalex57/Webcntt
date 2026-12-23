@@ -31,8 +31,10 @@ resourcesRouter.post(
 );
 
 resourcesRouter.get('/:id', optionalAuth, resourcesController.getResourceHandler);
+resourcesRouter.get('/:id/preview', optionalAuth, resourcesController.previewResourceHandler);
 resourcesRouter.get('/:id/download', requireAuth, resourcesController.downloadResourceHandler);
 resourcesRouter.post('/:id/bookmark', requireAuth, resourcesController.toggleBookmarkHandler);
+resourcesRouter.post('/:id/like', requireAuth, resourcesController.toggleLikeHandler);
 resourcesRouter.get('/:id/reviews', resourcesController.listReviewsHandler);
 resourcesRouter.post(
   '/:id/reviews',

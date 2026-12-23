@@ -11,8 +11,14 @@ import {
   useReportResource,
   useResourceDetail,
   useToggleBookmark,
+  useToggleLike,
 } from '../features/resources/api';
-import { ReportModal, ResourceCommentsSection } from '../features/resources/components';
+import {
+  DocumentPreviewModal,
+  ReportModal,
+  ResourceCommentsSection,
+  detectPreviewExtension,
+} from '../features/resources/components';
 import { useAuth } from '../features/auth/AuthContext';
 import { useToast } from '../lib/toast';
 import { Badge, Button, Card, EmptyState, PageHeader } from '../components/ui';
@@ -26,8 +32,10 @@ export default function ResourceDetailPage() {
   const reportMutation = useReportResource();
   const downloadMutation = useDownloadResource();
   const bookmarkMutation = useToggleBookmark(id);
+  const likeMutation = useToggleLike(id);
 
   const [reportOpen, setReportOpen] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
 
   if (isLoading) return <p className="text-sm text-slate-500">Đang tải…</p>;
   if (!r) {
@@ -44,6 +52,9 @@ export default function ResourceDetailPage() {
   }
 
   const saved = Boolean(r.isBookmarked);
+  const liked = Boolean(r.isLiked);
+  const likeCount = r.likeCount ?? 0;
+  const previewExt = detectPreviewExtension(r);
 
   const download = async () => {
     if (!user) {
@@ -67,6 +78,20 @@ export default function ResourceDetailPage() {
       toast.push(`Đã bắt đầu tải “${r.title}” (${r.fileSize})`);
     } catch (err: any) {
       toast.push(err?.message || 'Không thể tải tài liệu lúc này', 'error');
+    }
+  };
+
+  const toggleLike = async () => {
+    if (!user) {
+      toast.push('Bạn cần đăng nhập để thích tài liệu', 'info');
+      nav('/login', { state: { redirect: `/resources/${id}` } });
+      return;
+    }
+    try {
+      const res = await likeMutation.mutateAsync();
+      toast.push(res.liked ? 'Đã thích tài liệu này' : 'Đã bỏ thích tài liệu');
+    } catch (err: any) {
+      toast.push(err?.message || 'Không thể cập nhật lượt thích lúc này', 'error');
     }
   };
 
@@ -155,10 +180,25 @@ export default function ResourceDetailPage() {
               : 'Cộng đồng sinh viên'}
           </p>
           <div className="mt-5 flex flex-wrap gap-2">
+            {previewExt && (
+              <Button variant="outline" onClick={() => setPreviewOpen(true)}>
+                👁 Xem trước tài liệu
+              </Button>
+            )}
             <Button onClick={download} disabled={downloadMutation.isPending}>
               {downloadMutation.isPending
                 ? 'Đang tạo link tải…'
                 : `↓ Tải xuống ${user ? '' : '(cần đăng nhập)'}`}
+            </Button>
+            <Button
+              variant={liked ? 'primary' : 'outline'}
+              onClick={toggleLike}
+              disabled={likeMutation.isPending}
+              aria-pressed={liked}
+            >
+              {liked
+                ? `👍 Đã thích (${likeCount.toLocaleString('vi-VN')})`
+                : `👍 Thích (${likeCount.toLocaleString('vi-VN')})`}
             </Button>
             <Button
               variant="outline"
@@ -189,6 +229,10 @@ export default function ResourceDetailPage() {
               <dd className="font-medium">{r.downloads.toLocaleString('vi-VN')}</dd>
             </div>
             <div className="flex justify-between">
+              <dt className="text-slate-500">Lượt thích</dt>
+              <dd className="font-medium">👍 {likeCount.toLocaleString('vi-VN')}</dd>
+            </div>
+            <div className="flex justify-between">
               <dt className="text-slate-500">Đánh giá</dt>
               <dd className="font-medium">
                 ★ {r.rating} ({r.ratingCount})
@@ -214,6 +258,15 @@ export default function ResourceDetailPage() {
         onClose={() => setReportOpen(false)}
         onSubmit={handleReportSubmit}
       />
+      {previewExt && (
+        <DocumentPreviewModal
+          open={previewOpen}
+          onClose={() => setPreviewOpen(false)}
+          resource={r}
+          previewExt={previewExt}
+          onDownload={download}
+        />
+      )}
     </div>
   );
 }

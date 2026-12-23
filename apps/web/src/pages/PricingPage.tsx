@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../features/auth/AuthContext';
 import { FEATURE_FLAGS } from '../lib/features';
 import { useToast } from '../lib/toast';
@@ -8,6 +8,7 @@ import { Badge, Button, Card, PageHeader } from '../components/ui';
 export default function PricingPage() {
   const { user, upgradeToPremium } = useAuth(); const toast = useToast(); const nav = useNavigate();
   const [processing, setProcessing] = useState(false);
+  const isPremium = user?.plan === 'PREMIUM';
   const upgrade = async () => {
     if (!user) { nav('/login', { state: { redirect: '/pricing' } }); toast.push('Đăng nhập để nâng cấp Premium', 'info'); return; }
     setProcessing(true);
@@ -19,13 +20,34 @@ export default function PricingPage() {
   return (
     <div className="mx-auto max-w-5xl px-4 py-8">
       <PageHeader
-        title="Nâng cấp Premium"
+        title={isPremium ? 'Gói dịch vụ của bạn' : 'Nâng cấp Premium'}
         subtitle={
-          FEATURE_FLAGS.lecturerFlow
-            ? 'Gói dịch vụ là thuộc tính độc lập của tài khoản — Premium không thay đổi role của bạn (workflow §1.2).'
-            : 'Nâng cấp gói dịch vụ để mở khoá AI luyện tập nâng cao, lộ trình học tập thích ứng và Code Playground chuyên sâu.'
+          isPremium
+            ? 'Tài khoản của bạn đã đăng ký thành công gói PREMIUM và đang hoạt động.'
+            : FEATURE_FLAGS.lecturerFlow
+              ? 'Gói dịch vụ là thuộc tính độc lập của tài khoản — Premium không thay đổi role của bạn (workflow §1.2).'
+              : 'Nâng cấp gói dịch vụ để mở khoá AI luyện tập nâng cao, lộ trình học tập thích ứng và Code Playground chuyên sâu.'
         }
       />
+      {isPremium ? (
+        <Card className="border-emerald-200 bg-emerald-50/50 p-6">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge color="green">Đã đăng ký thành công</Badge>
+            <h3 className="text-lg font-bold text-ink">Bạn đang sử dụng gói PREMIUM</h3>
+          </div>
+          <p className="mt-2 text-sm text-slate-600">
+            Bạn đã có đầy đủ quyền lợi: AI luyện tập không giới hạn, Code Playground nâng cao và báo cáo tiến độ học tập chi tiết.
+          </p>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Link to="/courses">
+              <Button>Khám phá khoá học</Button>
+            </Link>
+            <Link to="/dashboard">
+              <Button variant="outline">Về Tổng quan</Button>
+            </Link>
+          </div>
+        </Card>
+      ) : (
       <div className="grid gap-4 md:grid-cols-2">
         <Card className="p-6"><h3 className="text-lg font-bold">FREE</h3><p className="mt-1 text-2xl font-bold">0đ <span className="text-sm font-normal text-slate-500">/ mãi mãi</span></p>
           <ul className="mt-4 space-y-2 text-sm text-slate-600">
@@ -50,9 +72,10 @@ export default function PricingPage() {
               <li>✗ Premium không cấp role mới — STUDENT Premium vẫn không tạo được khoá học/bài thi</li>
             )}
           </ul>
-          <Button className="mt-5 w-full" disabled={processing || user?.plan === 'PREMIUM'} onClick={upgrade}>{user?.plan === 'PREMIUM' ? 'Bạn đang dùng Premium' : processing ? 'Đang xử lý thanh toán (mock)…' : 'Nâng cấp Premium ngay'}</Button>
+          <Button className="mt-5 w-full" disabled={processing} onClick={upgrade}>{processing ? 'Đang xử lý thanh toán (mock)…' : 'Nâng cấp Premium ngay'}</Button>
           <p className="mt-2 text-xs text-slate-500">Mock checkout: bấm nút là kích hoạt ngay. Bản thật: VNPay/MoMo/Stripe + webhook xác nhận mới kích hoạt gói (business flow §8).</p></Card>
       </div>
+      )}
     </div>
   );
 }

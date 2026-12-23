@@ -67,6 +67,7 @@ export const ResourceSchema = z.object({
   status: ResourceStatusSchema,
   rejectionReason: z.string().nullable().optional(),
   downloads: z.number(),
+  likeCount: z.number().optional(),
   rating: z.number(),
   ratingCount: z.number(),
   fileSize: z.string(),
@@ -76,6 +77,7 @@ export const ResourceSchema = z.object({
   tags: z.array(z.string()),
   uploaderId: z.string().optional(),
   isBookmarked: z.boolean().optional(),
+  isLiked: z.boolean().optional(),
   createdAt: z.string().datetime().or(z.string()),
 });
 export type Resource = z.infer<typeof ResourceSchema>;
@@ -136,21 +138,27 @@ export const PresignUploadResponseSchema = z.object({
 export type PresignUploadResponse = z.infer<typeof PresignUploadResponseSchema>;
 
 export const ContributeResourceSchema = z.object({
-  title: z.string().min(5, 'Tiêu đề tài liệu tối thiểu 5 ký tự'),
-  description: z.string().min(10, 'Mô tả chi tiết tài liệu tối thiểu 10 ký tự'),
+  title: z.string().max(200, 'Tiêu đề tài liệu tối đa 200 ký tự').optional(),
+  description: z.string().max(5000, 'Mô tả chi tiết tài liệu tối đa 5000 ký tự').optional(),
   topic: TopicSchema,
   type: ResourceTypeSchema,
   level: ResourceLevelSchema.optional(),
-  language: z.string().min(1, 'Chọn ngôn ngữ / định dạng'),
+  language: z.string().optional(),
   fileUrl: z.string().optional(),
-  tags: z.string().min(1, 'Nhập ít nhất 1 tag (cách nhau bởi dấu phẩy)'),
+  tags: z.string().optional(),
 });
 export type ContributeResourceInput = z.infer<typeof ContributeResourceSchema>;
 
 export const CreateResourceBodySchema = z
   .object({
-    title: z.string().trim().min(5, 'Tiêu đề tối thiểu 5 ký tự').max(200),
-    description: z.string().trim().min(10, 'Mô tả tối thiểu 10 ký tự').max(5000),
+    title: z
+      .union([z.string().trim().max(200, 'Tiêu đề tối đa 200 ký tự'), z.null()])
+      .optional()
+      .transform((v) => (v && v.length > 0 ? v : 'Không có tiêu đề')),
+    description: z
+      .union([z.string().trim().max(5000, 'Mô tả tối đa 5000 ký tự'), z.null()])
+      .optional()
+      .transform((v) => v ?? ''),
     topic: TopicSchema,
     type: ResourceTypeSchema,
     level: ResourceLevelSchema.default('INTERMEDIATE'),

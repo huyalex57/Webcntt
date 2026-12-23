@@ -283,6 +283,128 @@ export const ALLOWED_COURSE_ASSET_MIME_TYPES = [
 ] as const;
 export const MAX_COURSE_ASSET_SIZE_BYTES = 500 * 1024 * 1024; // 500 MB
 
+export const LESSON_FILE_MIME_BY_EXT: Record<string, string> = {
+  mp4: 'video/mp4',
+  webm: 'video/webm',
+  mp3: 'audio/mpeg',
+  wav: 'audio/wav',
+  ogg: 'audio/ogg',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+  gif: 'image/gif',
+  pdf: 'application/pdf',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  zip: 'application/zip',
+  py: 'text/x-python',
+  sql: 'application/sql',
+  ts: 'text/typescript',
+};
+
+const AUDIO_FILE_EXTENSIONS = new Set(['mp3', 'wav', 'ogg']);
+const ALLOWED_AUDIO_MIMES = new Set([
+  'audio/mpeg',
+  'audio/mp3',
+  'audio/wav',
+  'audio/x-wav',
+  'audio/ogg',
+]);
+const IMAGE_FILE_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'webp', 'gif']);
+const ALLOWED_IMAGE_MIMES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+]);
+export const MAX_AUDIO_FILE_SIZE_BYTES = 50 * 1024 * 1024; // 50 MB
+export const MAX_IMAGE_FILE_SIZE_BYTES = 20 * 1024 * 1024; // 20 MB
+
+export const ALLOWED_LESSON_FILE_EXTENSIONS = Object.keys(LESSON_FILE_MIME_BY_EXT);
+
+export async function createPresignedAdminLessonFileUploadUrl(input: {
+  fileName: string;
+  contentType: string;
+  fileSize: number;
+  courseId?: string;
+  userId: string;
+}) {
+  const safeName = sanitizeFileName(input.fileName);
+  const ext = safeName.includes('.') ? safeName.split('.').pop()!.toLowerCase() : '';
+
+  if (!ext || !LESSON_FILE_MIME_BY_EXT[ext]) {
+    throw {
+      status: 400,
+      code: 'INVALID_FILE_TYPE',
+      message:
+        'Định dạng tệp không được hỗ trợ. Chỉ chấp nhận MP4, WEBM, MP3, WAV, OGG, JPG, JPEG, PNG, WEBP, GIF, PDF, DOCX, PPTX, ZIP, PY, SQL hoặc TS.',
+    };
+  }
+
+  const isVideo = ext === 'mp4' || ext === 'webm';
+  const isAudio = AUDIO_FILE_EXTENSIONS.has(ext);
+  const isImage = IMAGE_FILE_EXTENSIONS.has(ext);
+  const maxBytes = isVideo
+    ? MAX_COURSE_ASSET_SIZE_BYTES
+    : isAudio
+      ? MAX_AUDIO_FILE_SIZE_BYTES
+      : isImage
+        ? MAX_IMAGE_FILE_SIZE_BYTES
+        : MAX_RESOURCE_FILE_SIZE_BYTES;
+  if (input.fileSize <= 0 || input.fileSize > maxBytes) {
+    throw {
+      status: 400,
+      code: 'FILE_TOO_LARGE',
+      message: isVideo
+        ? 'Dung lượng video tối đa là 500MB.'
+        : isAudio
+          ? 'Dung lượng file audio/podcast tối đa là 50MB.'
+          : isImage
+            ? 'Dung lượng file ảnh tối đa là 20MB.'
+            : 'Dung lượng tài liệu/lab tối đa là 50MB.',
+    };
+  }
+
+  await ensureBucketExists();
+
+  const rawContentType = input.contentType?.trim().toLowerCase() || '';
+  // Normalize audio/mp3 -> audio/mpeg and image/jpg -> image/jpeg
+  const resolvedContentType = isAudio
+    ? ALLOWED_AUDIO_MIMES.has(rawContentType) && rawContentType !== 'audio/mp3'
+      ? rawContentType
+      : LESSON_FILE_MIME_BY_EXT[ext]
+    : isImage
+      ? ALLOWED_IMAGE_MIMES.has(rawContentType) && rawContentType !== 'image/jpg'
+        ? rawContentType
+        : LESSON_FILE_MIME_BY_EXT[ext]
+      : rawContentType || LESSON_FILE_MIME_BY_EXT[ext];
+  const scope = input.courseId ? sanitizeFileName(input.courseId) : 'admin-drafts';
+  const uniquePrefix = crypto.randomBytes(6).toString('hex');
+  const fileKey = `courses/${scope}/${input.userId}/${Date.now()}-${uniquePrefix}-${safeName}`;
+  const expiresIn = 900; // 15 minutes
+
+  const command = new PutObjectCommand({
+    Bucket: env.S3_BUCKET,
+    Key: fileKey,
+    ContentType: resolvedContentType,
+    ContentLength: input.fileSize,
+  });
+
+  const uploadUrl = await getSignedUrl(s3Client, command, { expiresIn });
+
+  return {
+    uploadUrl,
+    fileKey,
+    fileName: safeName,
+    contentType: resolvedContentType,
+    fileSize: input.fileSize,
+    bucket: env.S3_BUCKET,
+    expiresIn,
+  };
+}
+
 export async function createPresignedCourseAssetUploadUrl(input: {
   fileName: string;
   contentType: string;
@@ -333,7 +455,8 @@ export async function createPresignedCourseAssetUploadUrl(input: {
 export async function createPresignedDownloadUrl(
   fileKey: string,
   downloadFileName?: string,
-  expiresIn = 300
+  expiresIn = 300,
+  inline = false
 ) {
   await ensureBucketExists();
 
@@ -342,9 +465,11 @@ export async function createPresignedDownloadUrl(
     Key: fileKey,
     ...(downloadFileName
       ? {
-          ResponseContentDisposition: `attachment; filename="${sanitizeFileName(downloadFileName)}"`,
+          ResponseContentDisposition: `${inline ? 'inline' : 'attachment'}; filename="${sanitizeFileName(downloadFileName)}"`,
         }
-      : {}),
+      : inline
+        ? { ResponseContentDisposition: 'inline' }
+        : {}),
   });
 
   const downloadUrl = await getSignedUrl(s3Client, command, { expiresIn });
@@ -352,5 +477,21 @@ export async function createPresignedDownloadUrl(
   return {
     downloadUrl,
     expiresIn,
+  };
+}
+
+export async function getS3Object(fileKey: string) {
+  await ensureBucketExists();
+
+  const command = new GetObjectCommand({
+    Bucket: env.S3_BUCKET,
+    Key: fileKey,
+  });
+
+  const response = await s3Client.send(command);
+  return {
+    body: response.Body,
+    contentType: response.ContentType || 'application/octet-stream',
+    contentLength: response.ContentLength,
   };
 }

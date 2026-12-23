@@ -1,7 +1,8 @@
 import crypto from 'node:crypto';
-import { CourseLevel, CourseStatus, Prisma, Role } from '@prisma/client';
+import { CourseLevel, CourseStatus, LessonType, Prisma, Role } from '@prisma/client';
 import {
   COURSE_LEVEL_LABELS,
+  type AdminLessonFilePresignBody,
   type ApiResponseMeta,
   type Certificate,
   type Course,
@@ -12,7 +13,9 @@ import {
   type CreateLessonBody,
   type CreateSectionBody,
   type Enrollment,
+  type LessonFileMeta,
   type LessonPresignUploadBody,
+  type UpdateAdminCourseBody,
   type UpdateCourseBody,
   type UpdateLessonBody,
   type UpdateSectionBody,
@@ -20,6 +23,8 @@ import {
 import { prisma } from '../../config/prisma.js';
 import { redis } from '../../config/redis.js';
 import {
+  LESSON_FILE_MIME_BY_EXT,
+  createPresignedAdminLessonFileUploadUrl,
   createPresignedCourseAssetUploadUrl,
   createPresignedDownloadUrl,
 } from '../../config/s3.js';
@@ -32,7 +37,11 @@ type CourseWithRelations = Prisma.CourseGetPayload<{
     instructor: { select: { id: true; displayName: true; role: true } };
     sections: {
       include: {
-        lessons: true;
+        lessons: {
+          include: {
+            attachments: true;
+          };
+        };
       };
     };
   };
@@ -108,6 +117,168 @@ function validateCourseAssetKeyPrefix(courseId: string, key?: string | null) {
   }
 }
 
+function extractExt(nameOrKey: string): string {
+  const base = nameOrKey.split('/').pop() || nameOrKey;
+  return base.includes('.') ? base.split('.').pop()!.toLowerCase() : '';
+}
+
+function mapLessonFile(
+  l: CourseWithRelations['sections'][number]['lessons'][number]
+): LessonFileMeta | null {
+  const primary = l.attachments && l.attachments.length > 0
+    ? [...l.attachments].sort((a, b) => a.orderIndex - b.orderIndex)[0]
+    : null;
+
+  if (primary && (primary.fileKey || primary.fileUrl)) {
+    const ext = extractExt(primary.title || primary.fileKey || primary.fileUrl || '');
+    return {
+      fileKey: primary.fileKey,
+      fileUrl: primary.fileUrl,
+      fileName: primary.title,
+      mimeType: LESSON_FILE_MIME_BY_EXT[ext] || primary.fileType || undefined,
+      fileSize: primary.fileSize ?? 0,
+      attachmentId: primary.id,
+    };
+  }
+
+  if (l.videoKey || l.videoUrl) {
+    const ref = l.videoKey || l.videoUrl || '';
+    const fileName = ref.split('/').pop() || `${l.title}.mp4`;
+    const ext = extractExt(fileName);
+    return {
+      fileKey: l.videoKey,
+      fileUrl: l.videoUrl,
+      fileName,
+      mimeType: LESSON_FILE_MIME_BY_EXT[ext] || 'video/mp4',
+      fileSize: 0,
+    };
+  }
+
+  if (l.slideKey || l.slideUrl) {
+    const ref = l.slideKey || l.slideUrl || '';
+    const fileName = ref.split('/').pop() || `${l.title}.pdf`;
+    const ext = extractExt(fileName);
+    return {
+      fileKey: l.slideKey,
+      fileUrl: l.slideUrl,
+      fileName,
+      mimeType: LESSON_FILE_MIME_BY_EXT[ext] || 'application/pdf',
+      fileSize: 0,
+    };
+  }
+
+  if (l.attachmentKey) {
+    const fileName = l.attachmentKey.split('/').pop() || l.title;
+    const ext = extractExt(fileName);
+    return {
+      fileKey: l.attachmentKey,
+      fileUrl: null,
+      fileName,
+      mimeType: LESSON_FILE_MIME_BY_EXT[ext] || undefined,
+      fileSize: 0,
+    };
+  }
+
+  return null;
+}
+
+function validateAdminLessonFileKey(fileKey?: string | null) {
+  if (!fileKey) return;
+  const trimmed = fileKey.trim();
+  if (!trimmed) return;
+  if (
+    trimmed.includes('..') ||
+    trimmed.includes('\\') ||
+    !trimmed.startsWith('courses/')
+  ) {
+    throw {
+      status: 403,
+      code: 'FORBIDDEN_FILE_KEY',
+      message: 'Đường dẫn tệp bài học (fileKey) không hợp lệ',
+    };
+  }
+}
+
+function buildLessonFileWriteData(
+  file: LessonFileMeta,
+  existingLessonType?: LessonType,
+  explicitType?: 'theory' | 'practice'
+) {
+  validateAdminLessonFileKey(file.fileKey);
+  const ext = extractExt(file.fileName || file.fileKey || file.fileUrl || '');
+  const isVideo = ext === 'mp4' || ext === 'webm' || Boolean(file.mimeType?.startsWith('video/'));
+  const isSlide = ext === 'pptx';
+  const isCodeLab = ext === 'zip' || ext === 'py' || ext === 'sql' || ext === 'ts';
+
+  const fileKey = file.fileKey?.trim() || null;
+  const fileUrl = file.fileUrl?.trim() || null;
+  const fileType = (ext || 'FILE').toUpperCase().slice(0, 16);
+
+  const nextLessonType: LessonType =
+    explicitType === 'practice'
+      ? LessonType.CODING
+      : isVideo
+        ? LessonType.VIDEO
+        : isSlide
+          ? LessonType.SLIDE
+          : explicitType === 'theory'
+            ? LessonType.DOCUMENT
+            : existingLessonType && existingLessonType !== LessonType.THEORY
+              ? existingLessonType
+              : isCodeLab
+                ? LessonType.CODING
+                : LessonType.DOCUMENT;
+
+  return {
+    lessonColumns: {
+      lessonType: nextLessonType,
+      videoKey: isVideo ? fileKey : null,
+      videoUrl: isVideo ? fileUrl : null,
+      slideKey: isSlide ? fileKey : null,
+      slideUrl: isSlide ? fileUrl : null,
+      attachmentKey: !isVideo && !isSlide ? fileKey : null,
+    },
+    attachment: {
+      title: file.fileName.trim().slice(0, 255),
+      fileKey,
+      fileUrl,
+      fileType,
+      fileSize: Math.max(0, Math.round(file.fileSize || 0)),
+      orderIndex: 0,
+    },
+  };
+}
+
+export async function presignAdminLessonFile(
+  userId: string,
+  body: AdminLessonFilePresignBody
+) {
+  return createPresignedAdminLessonFileUploadUrl({
+    fileName: body.fileName,
+    contentType: body.contentType,
+    fileSize: body.fileSize,
+    courseId: body.courseId,
+    userId,
+  });
+}
+
+export async function getAdminLessonFileDownloadUrl(
+  fileKey: string,
+  fileName?: string,
+  inline = false
+) {
+  const trimmed = fileKey.trim();
+  if (!trimmed) {
+    throw {
+      status: 400,
+      code: 'MISSING_FILE_KEY',
+      message: 'Thiếu tham số fileKey',
+    };
+  }
+  validateAdminLessonFileKey(trimmed);
+  return createPresignedDownloadUrl(trimmed, fileName, 300, inline);
+}
+
 export function mapCourse(
   c: CourseWithRelations,
   options?: {
@@ -129,13 +300,18 @@ export function mapCourse(
           sectionId: l.sectionId,
           title: l.title,
           description: l.description,
+          contentMarkdown: l.contentMarkdown ?? null,
+          lessonType: l.lessonType,
+          type: (l.lessonType === LessonType.CODING ? 'practice' : 'theory') as 'theory' | 'practice',
           durationMin: l.durationMin,
           orderIndex: l.orderIndex,
           free: l.isFreePreview,
           isFreePreview: l.isFreePreview,
           done: options?.completedLessonIds?.has(l.id) ?? false,
           hasVideo: Boolean(l.videoKey || l.videoUrl),
-          hasAttachment: Boolean(l.attachmentKey),
+          hasAttachment: Boolean(l.attachmentKey || (l.attachments && l.attachments.length > 0)),
+          hasSlide: Boolean(l.slideKey || l.slideUrl),
+          file: mapLessonFile(l),
         })),
     }));
 
@@ -178,6 +354,11 @@ const COURSE_INCLUDE = {
     include: {
       lessons: {
         orderBy: { orderIndex: 'asc' as const },
+        include: {
+          attachments: {
+            orderBy: { orderIndex: 'asc' as const },
+          },
+        },
       },
     },
   },
@@ -458,7 +639,12 @@ export async function getLessonAccess(
 ) {
   const lesson = await prisma.lesson.findUnique({
     where: { id: lessonId },
-    include: { section: { select: { courseId: true } } },
+    include: {
+      section: { select: { courseId: true } },
+      attachments: { orderBy: { orderIndex: 'asc' } },
+      quizQuestions: { orderBy: { orderIndex: 'asc' } },
+      codingExercise: true,
+    },
   });
 
   if (!lesson || lesson.section.courseId !== courseId) {
@@ -467,6 +653,7 @@ export async function getLessonAccess(
 
   let videoUrl: string | null = lesson.videoUrl;
   let attachmentUrl: string | null = null;
+  let slideUrl: string | null = lesson.slideUrl;
   let presignedExpiresIn: number | null = null;
 
   if (lesson.videoKey) {
@@ -487,14 +674,90 @@ export async function getLessonAccess(
     presignedExpiresIn = presignedExpiresIn ?? signedAttachment.expiresIn;
   }
 
-  let done = false;
-  if (viewerUserId) {
-    const prog = await prisma.lessonProgress.findUnique({
-      where: { userId_lessonId: { userId: viewerUserId, lessonId } },
-      select: { id: true },
-    });
-    done = Boolean(prog);
+  if (lesson.slideKey) {
+    const signedSlide = await createPresignedDownloadUrl(lesson.slideKey, undefined, 900);
+    slideUrl = signedSlide.downloadUrl;
+    presignedExpiresIn = presignedExpiresIn ?? signedSlide.expiresIn;
   }
+
+  let done = false;
+  let lastSubmission = null;
+  if (viewerUserId) {
+    const [prog, sub] = await Promise.all([
+      prisma.lessonProgress.findUnique({
+        where: { userId_lessonId: { userId: viewerUserId, lessonId } },
+        select: { id: true },
+      }),
+      prisma.lessonSubmission.findFirst({
+        where: { userId: viewerUserId, lessonId },
+        orderBy: { createdAt: 'desc' },
+      }),
+    ]);
+    done = Boolean(prog);
+    if (sub) {
+      lastSubmission = {
+        id: sub.id,
+        kind: sub.kind,
+        language: sub.language,
+        sourceCode: sub.sourceCode,
+        passedTests: sub.passedTests,
+        totalTests: sub.totalTests,
+        score: sub.score,
+        passed: sub.passed,
+        createdAt: sub.createdAt.toISOString(),
+      };
+    }
+  }
+
+  // Strip correctIndex from quizQuestions before returning to client
+  const quizQuestions = lesson.quizQuestions.map((q) => ({
+    id: q.id,
+    orderIndex: q.orderIndex,
+    prompt: q.prompt,
+    codeSnippet: q.codeSnippet,
+    options: Array.isArray(q.options) ? (q.options as string[]) : [],
+  }));
+
+  // Strip hidden test cases from codingExercise before returning to client
+  let codingExercise = null;
+  if (lesson.codingExercise) {
+    const rawCases = Array.isArray(lesson.codingExercise.testCases)
+      ? (lesson.codingExercise.testCases as any[])
+      : [];
+    const publicTestCases = rawCases
+      .filter((tc) => !tc?.isHidden)
+      .map((tc, idx) => ({
+        id: typeof tc?.id === 'string' ? tc.id : `tc-${idx + 1}`,
+        input: typeof tc?.input === 'string' ? tc.input : '',
+        expectedOutput: typeof tc?.expectedOutput === 'string' ? tc.expectedOutput : '',
+        description: typeof tc?.description === 'string' ? tc.description : undefined,
+      }));
+    const hiddenTestCount = rawCases.filter((tc) => Boolean(tc?.isHidden)).length;
+
+    codingExercise = {
+      id: lesson.codingExercise.id,
+      mode: lesson.codingExercise.mode,
+      problemMarkdown: lesson.codingExercise.problemMarkdown,
+      allowedLanguages: lesson.codingExercise.allowedLanguages,
+      starterCodeByLang:
+        (lesson.codingExercise.starterCodeByLang as Record<string, string>) || {},
+      publicTestCases,
+      hiddenTestCount,
+      hints: lesson.codingExercise.hints,
+      timeLimitSec: lesson.codingExercise.timeLimitSec,
+      memoryLimitKb: lesson.codingExercise.memoryLimitKb,
+    };
+  }
+
+  const attachments = lesson.attachments.map((att) => ({
+    id: att.id,
+    title: att.title,
+    fileType: att.fileType,
+    fileSize: att.fileSize,
+    fileUrl: att.fileUrl,
+    hasStorageKey: Boolean(att.fileKey),
+    orderIndex: att.orderIndex,
+  }));
 
   return {
     id: lesson.id,
@@ -502,6 +765,7 @@ export async function getLessonAccess(
     courseId,
     title: lesson.title,
     description: lesson.description,
+    lessonType: lesson.lessonType,
     durationMin: lesson.durationMin,
     orderIndex: lesson.orderIndex,
     free: lesson.isFreePreview,
@@ -509,11 +773,17 @@ export async function getLessonAccess(
     done,
     isEnrolled,
     hasVideo: Boolean(lesson.videoKey || lesson.videoUrl),
-    hasAttachment: Boolean(lesson.attachmentKey),
+    hasAttachment: Boolean(lesson.attachmentKey || attachments.length > 0),
+    hasSlide: Boolean(lesson.slideKey || lesson.slideUrl),
     contentMarkdown: lesson.contentMarkdown,
     videoUrl,
     attachmentUrl,
+    slideUrl,
     presignedExpiresIn,
+    attachments,
+    quizQuestions,
+    codingExercise,
+    lastSubmission,
   };
 }
 
@@ -1422,6 +1692,7 @@ export async function createAdminCourse(
         slug,
         title: body.title.trim(),
         description: body.description.trim(),
+        thumbnailUrl: body.thumbnailUrl || null,
         instructorId: actorUserId,
         instructorName: body.instructor.trim(),
         instructorRole: body.instructorRole.trim(),
@@ -1442,12 +1713,32 @@ export async function createAdminCourse(
             title: sec.title.trim(),
             orderIndex: sIdx + 1,
             lessons: {
-              create: sec.lessons.map((les, lIdx) => ({
-                title: les.title.trim(),
-                durationMin: les.durationMin,
-                isFreePreview: les.free,
-                orderIndex: lIdx + 1,
-              })),
+              create: sec.lessons.map((les, lIdx) => {
+                const lessonItemType = les.type === 'practice' ? 'practice' : 'theory';
+                const fileWrite = les.file
+                  ? buildLessonFileWriteData(les.file, undefined, lessonItemType)
+                  : null;
+                return {
+                  title: les.title.trim(),
+                  durationMin: les.durationMin,
+                  isFreePreview: les.free,
+                  orderIndex: lIdx + 1,
+                  lessonType:
+                    fileWrite?.lessonColumns.lessonType ??
+                    (lessonItemType === 'practice' ? LessonType.CODING : LessonType.THEORY),
+                  ...(les.contentMarkdown !== undefined
+                    ? { contentMarkdown: les.contentMarkdown?.trim() || null }
+                    : {}),
+                  ...(fileWrite ? fileWrite.lessonColumns : {}),
+                  ...(fileWrite
+                    ? {
+                        attachments: {
+                          create: [fileWrite.attachment],
+                        },
+                      }
+                    : {}),
+                };
+              }),
             },
           })),
         },
@@ -1478,4 +1769,253 @@ export async function createAdminCourse(
 
   await invalidateCoursesCache();
   return mapCourse(created);
+}
+
+export async function updateAdminCourse(
+  courseId: string,
+  actorUserId: string,
+  body: UpdateAdminCourseBody,
+  meta: { ipAddress?: string; userAgent?: string } = {}
+): Promise<Course> {
+  const existing = await prisma.course.findUnique({
+    where: { id: courseId },
+    include: {
+      sections: {
+        include: { lessons: true },
+        orderBy: { orderIndex: 'asc' },
+      },
+    },
+  });
+
+  if (!existing) {
+    throw {
+      status: 404,
+      code: 'COURSE_NOT_FOUND',
+      message: 'Không tìm thấy khoá học',
+    };
+  }
+
+  const totalDurationMin = body.sections.reduce(
+    (acc, s) => acc + s.lessons.reduce((sum, l) => sum + l.durationMin, 0),
+    0
+  );
+  const hours =
+    body.hours !== undefined && body.hours > 0
+      ? body.hours
+      : Math.max(1, Math.round(totalDurationMin / 60));
+  const originalPrice = Math.max(body.price, body.originalPrice ?? body.price);
+  const tags = normalizeTags(body.tags);
+  const level = mapAdminCourseLevel(body.level);
+
+  const existingSectionIds = new Set(existing.sections.map((s) => s.id));
+  const existingLessonIds = new Set(
+    existing.sections.flatMap((s) => s.lessons.map((l) => l.id))
+  );
+
+  const keepSectionIds = new Set(
+    body.sections
+      .map((s) => s.id)
+      .filter((id): id is string => Boolean(id && existingSectionIds.has(id)))
+  );
+  const keepLessonIds = new Set(
+    body.sections
+      .flatMap((s) => s.lessons.map((l) => l.id))
+      .filter((id): id is string => Boolean(id && existingLessonIds.has(id)))
+  );
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const lessonIdsToDelete = Array.from(existingLessonIds).filter(
+      (id) => !keepLessonIds.has(id)
+    );
+    if (lessonIdsToDelete.length > 0) {
+      await tx.lesson.deleteMany({
+        where: { id: { in: lessonIdsToDelete } },
+      });
+    }
+
+    const sectionIdsToDelete = Array.from(existingSectionIds).filter(
+      (id) => !keepSectionIds.has(id)
+    );
+    if (sectionIdsToDelete.length > 0) {
+      await tx.section.deleteMany({
+        where: { id: { in: sectionIdsToDelete } },
+      });
+    }
+
+    for (let sIdx = 0; sIdx < body.sections.length; sIdx += 1) {
+      const sec = body.sections[sIdx];
+      let sectionId: string;
+
+      if (sec.id && existingSectionIds.has(sec.id)) {
+        const updatedSec = await tx.section.update({
+          where: { id: sec.id },
+          data: {
+            title: sec.title.trim(),
+            orderIndex: sIdx + 1,
+          },
+        });
+        sectionId = updatedSec.id;
+      } else {
+        const createdSec = await tx.section.create({
+          data: {
+            courseId,
+            title: sec.title.trim(),
+            orderIndex: sIdx + 1,
+          },
+        });
+        sectionId = createdSec.id;
+      }
+
+      for (let lIdx = 0; lIdx < sec.lessons.length; lIdx += 1) {
+        const les = sec.lessons[lIdx];
+        const lessonItemType = les.type === 'practice' ? 'practice' : 'theory';
+        const contentData =
+          les.contentMarkdown !== undefined
+            ? { contentMarkdown: les.contentMarkdown?.trim() || null }
+            : {};
+
+        if (les.id && existingLessonIds.has(les.id)) {
+          const prevLesson = existing.sections
+            .flatMap((s) => s.lessons)
+            .find((l) => l.id === les.id);
+
+          if (les.file === null) {
+            await tx.lessonAttachment.deleteMany({ where: { lessonId: les.id } });
+            await tx.lesson.update({
+              where: { id: les.id },
+              data: {
+                sectionId,
+                title: les.title.trim(),
+                durationMin: les.durationMin,
+                isFreePreview: les.free,
+                orderIndex: lIdx + 1,
+                lessonType:
+                  lessonItemType === 'practice' ? LessonType.CODING : LessonType.THEORY,
+                ...contentData,
+                videoKey: null,
+                videoUrl: null,
+                slideKey: null,
+                slideUrl: null,
+                attachmentKey: null,
+              },
+            });
+          } else if (les.file) {
+            const fileWrite = buildLessonFileWriteData(
+              les.file,
+              prevLesson?.lessonType,
+              lessonItemType
+            );
+            await tx.lesson.update({
+              where: { id: les.id },
+              data: {
+                sectionId,
+                title: les.title.trim(),
+                durationMin: les.durationMin,
+                isFreePreview: les.free,
+                orderIndex: lIdx + 1,
+                ...contentData,
+                ...fileWrite.lessonColumns,
+              },
+            });
+            await tx.lessonAttachment.deleteMany({
+              where: { lessonId: les.id, orderIndex: 0 },
+            });
+            await tx.lessonAttachment.create({
+              data: {
+                lessonId: les.id,
+                ...fileWrite.attachment,
+              },
+            });
+          } else {
+            const nextTypeWithoutFileChange =
+              lessonItemType === 'practice'
+                ? LessonType.CODING
+                : prevLesson?.lessonType && prevLesson.lessonType !== LessonType.CODING
+                  ? prevLesson.lessonType
+                  : LessonType.THEORY;
+            await tx.lesson.update({
+              where: { id: les.id },
+              data: {
+                sectionId,
+                title: les.title.trim(),
+                durationMin: les.durationMin,
+                isFreePreview: les.free,
+                orderIndex: lIdx + 1,
+                lessonType: nextTypeWithoutFileChange,
+                ...contentData,
+              },
+            });
+          }
+        } else {
+          const fileWrite = les.file
+            ? buildLessonFileWriteData(les.file, undefined, lessonItemType)
+            : null;
+          await tx.lesson.create({
+            data: {
+              sectionId,
+              title: les.title.trim(),
+              durationMin: les.durationMin,
+              isFreePreview: les.free,
+              orderIndex: lIdx + 1,
+              lessonType:
+                fileWrite?.lessonColumns.lessonType ??
+                (lessonItemType === 'practice' ? LessonType.CODING : LessonType.THEORY),
+              ...contentData,
+              ...(fileWrite ? fileWrite.lessonColumns : {}),
+              ...(fileWrite
+                ? {
+                    attachments: {
+                      create: [fileWrite.attachment],
+                    },
+                  }
+                : {}),
+            },
+          });
+        }
+      }
+    }
+
+    const course = await tx.course.update({
+      where: { id: courseId },
+      data: {
+        title: body.title.trim(),
+        description: body.description.trim(),
+        ...(body.thumbnailUrl !== undefined ? { thumbnailUrl: body.thumbnailUrl || null } : {}),
+        instructorName: body.instructor.trim(),
+        instructorRole: body.instructorRole.trim(),
+        category: body.category.trim(),
+        price: body.price,
+        originalPrice,
+        hours,
+        labsCount: body.labs,
+        level,
+        tags,
+        certificate: body.certificate,
+      },
+      include: COURSE_INCLUDE,
+    });
+
+    await tx.auditLog.create({
+      data: {
+        userId: actorUserId,
+        action: 'COURSE_UPDATE',
+        resource: 'Course',
+        resourceId: course.id,
+        metadata: {
+          title: course.title,
+          category: course.category,
+          level: course.level,
+          price: course.price,
+          lessonsCount: course.sections.reduce((acc, s) => acc + s.lessons.length, 0),
+        },
+        ipAddress: meta.ipAddress,
+        userAgent: meta.userAgent,
+      },
+    });
+
+    return course;
+  });
+
+  await invalidateCoursesCache();
+  return mapCourse(updated);
 }

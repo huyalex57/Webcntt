@@ -3,6 +3,7 @@ import { PlanTier } from '@prisma/client';
 import { LearningPathController } from './learning-path.controller.js';
 import { requireAuth } from '../../middlewares/requireAuth.js';
 import { requirePlan } from '../../middlewares/requirePlan.js';
+import { rateLimit } from '../../middlewares/rateLimit.js';
 import { validateBody } from '../../middlewares/validate.js';
 import {
   GenerateLearningPathRequestSchema,
@@ -16,6 +17,11 @@ learningPathRouter.post(
   '/courses/:id/generate-path',
   requireAuth,
   requirePlan(PlanTier.PREMIUM),
+  rateLimit({
+    keyPrefix: 'learning_path_ai',
+    windowSeconds: 60,
+    maxRequests: 10,
+  }),
   validateBody(GenerateLearningPathRequestSchema),
   LearningPathController.generatePath
 );
@@ -39,6 +45,11 @@ learningPathRouter.post(
   '/milestones/:id/evaluate',
   requireAuth,
   requirePlan(PlanTier.PREMIUM),
+  rateLimit({
+    keyPrefix: 'learning_path_ai',
+    windowSeconds: 60,
+    maxRequests: 10,
+  }),
   validateBody(EvaluateMilestoneRequestSchema),
   LearningPathController.evaluateMilestone
 );

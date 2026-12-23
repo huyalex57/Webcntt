@@ -1,6 +1,8 @@
+import crypto from 'node:crypto';
 import argon2 from 'argon2';
 import { Role, PlanTier, SubscriptionStatus } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
+import { redis } from '../../config/redis.js';
 import {
   generateAccessToken,
   generateRefreshToken,
@@ -15,6 +17,15 @@ import {
   ChangePasswordInput,
   UpdateProfileInput,
 } from '@devstudy/shared';
+
+const PASSWORD_RESET_TTL_SECONDS = 900; // 15 minutes
+const CONSUME_RESET_TOKEN_LUA = `
+local val = redis.call('GET', KEYS[1])
+if val then
+  redis.call('DEL', KEYS[1])
+end
+return val
+`;
 
 export class AuthService {
   static async register(input: RegisterInput) {
@@ -237,7 +248,18 @@ export class AuthService {
   static async forgotPassword(input: ForgotPasswordInput) {
     const user = await prisma.user.findUnique({
       where: { email: input.email },
+      select: { id: true },
     });
+
+    if (user) {
+      const rawToken = crypto.randomBytes(32).toString('hex');
+      const tokenHash = hashToken(rawToken);
+      try {
+        await redis.set(`pwd_reset:${tokenHash}`, user.id, 'EX', PASSWORD_RESET_TTL_SECONDS);
+      } catch {
+        // Ignore Redis transient errors to avoid leaking user existence
+      }
+    }
 
     // Luôn trả về thành công để tránh timing attack lộ email
     return {
@@ -245,18 +267,55 @@ export class AuthService {
     };
   }
 
-  static async resetPassword(userId: string, input: ResetPasswordInput) {
-    const passwordHash = await argon2.hash(input.password);
-    await prisma.user.update({
-      where: { id: userId },
-      data: { passwordHash },
-    });
+  static async resetPassword(
+    input: ResetPasswordInput,
+    meta?: { ipAddress?: string; userAgent?: string }
+  ) {
+    const tokenHash = hashToken(input.token);
+    let userId: string | null = null;
+    try {
+      userId = (await redis.eval(
+        CONSUME_RESET_TOKEN_LUA,
+        1,
+        `pwd_reset:${tokenHash}`
+      )) as string | null;
+    } catch {
+      throw {
+        status: 503,
+        message: 'Hệ thống xác thực tạm thời gián đoạn, vui lòng thử lại sau',
+        code: 'SERVICE_UNAVAILABLE',
+      };
+    }
 
-    // Huỷ mọi phiên hiện có
-    await prisma.refreshToken.updateMany({
-      where: { userId },
-      data: { revokedAt: new Date() },
-    });
+    if (!userId) {
+      throw {
+        status: 400,
+        message: 'Mã xác thực đặt lại mật khẩu không hợp lệ hoặc đã hết hạn',
+        code: 'INVALID_RESET_TOKEN',
+      };
+    }
+
+    const passwordHash = await argon2.hash(input.password);
+    await prisma.$transaction([
+      prisma.user.update({
+        where: { id: userId },
+        data: { passwordHash },
+      }),
+      prisma.refreshToken.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      }),
+      prisma.auditLog.create({
+        data: {
+          userId,
+          action: 'USER_PASSWORD_RESET',
+          resource: 'User',
+          resourceId: userId,
+          ipAddress: meta?.ipAddress,
+          userAgent: meta?.userAgent,
+        },
+      }),
+    ]);
 
     return { message: 'Đặt lại mật khẩu thành công' };
   }

@@ -84,11 +84,14 @@ export class AuthController {
 
   static async resetPassword(req: Request, res: Response) {
     try {
-      const userId = req.user?.userId;
-      if (!userId) {
-        return sendError(res, 'Không tìm thấy phiên người dùng', 400);
-      }
-      const result = await AuthService.resetPassword(userId, req.body);
+      const userAgent = Array.isArray(req.headers['user-agent'])
+        ? req.headers['user-agent'][0]
+        : req.headers['user-agent'];
+      const result = await AuthService.resetPassword(req.body, {
+        ipAddress: req.ip,
+        userAgent,
+      });
+      clearRefreshTokenCookie(res);
       return sendSuccess(res, result);
     } catch (err: any) {
       return sendError(res, err.message, err.status || 500, err.code);

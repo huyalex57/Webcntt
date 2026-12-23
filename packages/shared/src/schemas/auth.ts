@@ -47,13 +47,16 @@ export const ForgotPasswordSchema = z.object({
 });
 export type ForgotPasswordInput = z.infer<typeof ForgotPasswordSchema>;
 
-export const ResetPasswordSchema = z.object({
-  password: z.string().min(8, 'Mật khẩu mới tối thiểu 8 ký tự'),
-  confirmPassword: z.string(),
-}).refine((d) => d.password === d.confirmPassword, {
-  message: 'Mật khẩu xác nhận không khớp',
-  path: ['confirmPassword'],
-});
+export const ResetPasswordSchema = z
+  .object({
+    token: z.string().trim().min(16, 'Mã xác thực đặt lại mật khẩu không hợp lệ'),
+    password: z.string().min(8, 'Mật khẩu mới tối thiểu 8 ký tự'),
+    confirmPassword: z.string(),
+  })
+  .refine((d) => d.password === d.confirmPassword, {
+    message: 'Mật khẩu xác nhận không khớp',
+    path: ['confirmPassword'],
+  });
 export type ResetPasswordInput = z.infer<typeof ResetPasswordSchema>;
 
 export const UpdateProfileSchema = z.object({
