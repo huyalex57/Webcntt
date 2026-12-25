@@ -9,6 +9,9 @@ describe('Resources Module Integration Tests (Issue #34)', () => {
   let studentToken: string;
   let lecturerToken: string;
   let modToken: string;
+  let fixtureCtdlResId: string;
+  let fixturePgResId: string;
+  let fixtureAiResId: string;
   const createdResourceIds: string[] = [];
   const createdReportIds: string[] = [];
 
@@ -24,12 +27,75 @@ describe('Resources Module Integration Tests (Issue #34)', () => {
       .send({ email: 'tuan.tm@hust.edu.vn', password: 'password123' });
     expect(lecturerRes.status).toBe(200);
     lecturerToken = lecturerRes.body.data.accessToken;
+    const lecturerId = lecturerRes.body.data.user.id as string;
+    const lecturerName = lecturerRes.body.data.user.displayName as string;
 
     const modRes = await request(app)
       .post('/api/v1/auth/login')
       .send({ email: 'mod@devstudy.edu.vn', password: 'password123' });
     expect(modRes.status).toBe(200);
     modToken = modRes.body.data.accessToken;
+
+    const stamp = Date.now();
+    const [ctdlRes, pgRes, aiRes] = await Promise.all([
+      prisma.resource.create({
+        data: {
+          title: `Slide CTDL & Giải thuật Cây AVL (Fixture ${stamp})`,
+          description: 'Tài liệu ôn tập cấu trúc dữ liệu cây AVL, heap và đồ thị.',
+          topic: 'CTDL',
+          level: 'INTERMEDIATE',
+          format: 'PDF',
+          type: 'SLIDE',
+          url: `https://example.edu.vn/fixtures/ctdl-avl-${stamp}.pdf`,
+          fileSize: 204800,
+          fileSizeLabel: '200 KB',
+          status: 'PUBLISHED',
+          downloads: 120,
+          authorId: lecturerId,
+          authorName: lecturerName,
+        },
+      }),
+      prisma.resource.create({
+        data: {
+          title: `Cheatsheet PostgreSQL Index & Query Plan (Fixture ${stamp})`,
+          description: 'Tổng hợp tối ưu truy vấn SQL, B-Tree, GIN trên PostgreSQL.',
+          topic: 'CSDL',
+          level: 'BEGINNER',
+          format: 'PDF',
+          type: 'CHEATSHEET',
+          url: `https://example.edu.vn/fixtures/pg-cheatsheet-${stamp}.pdf`,
+          fileSize: 102400,
+          fileSizeLabel: '100 KB',
+          status: 'PUBLISHED',
+          downloads: 95,
+          authorId: lecturerId,
+          authorName: lecturerName,
+        },
+      }),
+      prisma.resource.create({
+        data: {
+          title: `Source mẫu AI RAG với TypeScript (Fixture ${stamp})`,
+          description: 'Mã nguồn tham khảo xây dựng chatbot RAG cho sinh viên CNTT.',
+          topic: 'AI_DS',
+          level: 'ADVANCED',
+          format: 'ZIP',
+          type: 'SOURCE',
+          url: `https://example.edu.vn/fixtures/ai-rag-${stamp}.zip`,
+          fileSize: 512000,
+          fileSizeLabel: '500 KB',
+          status: 'PUBLISHED',
+          downloads: 60,
+          authorId: lecturerId,
+          authorName: lecturerName,
+        },
+      }),
+    ]);
+
+    fixtureCtdlResId = ctdlRes.id;
+    fixturePgResId = pgRes.id;
+    fixtureAiResId = aiRes.id;
+    createdResourceIds.push(ctdlRes.id, pgRes.id, aiRes.id);
+    await redis.del('resources:trending:v1');
   });
 
   afterAll(async () => {
@@ -46,6 +112,7 @@ describe('Resources Module Integration Tests (Issue #34)', () => {
         where: { id: { in: createdResourceIds } },
       });
     }
+    await redis.del('resources:trending:v1');
     await prisma.$disconnect();
     redis.disconnect();
   });
@@ -82,11 +149,11 @@ describe('Resources Module Integration Tests (Issue #34)', () => {
   });
 
   it('Guest xem chi tiết được nhưng tải file bị chặn 401 UNAUTHORIZED', async () => {
-    const detailRes = await request(app).get('/api/v1/resources/res-ctdl-120');
+    const detailRes = await request(app).get(`/api/v1/resources/${fixtureCtdlResId}`);
     expect(detailRes.status).toBe(200);
-    expect(detailRes.body.data.id).toBe('res-ctdl-120');
+    expect(detailRes.body.data.id).toBe(fixtureCtdlResId);
 
-    const dlGuest = await request(app).get('/api/v1/resources/res-ctdl-120/download');
+    const dlGuest = await request(app).get(`/api/v1/resources/${fixtureCtdlResId}/download`);
     expect(dlGuest.status).toBe(401);
   });
 
@@ -296,27 +363,27 @@ describe('Resources Module Integration Tests (Issue #34)', () => {
 
     // Bookmark toggle on published resource
     const bm1 = await request(app)
-      .post('/api/v1/resources/res-ctdl-120/bookmark')
+      .post(`/api/v1/resources/${fixtureCtdlResId}/bookmark`)
       .set('Authorization', `Bearer ${studentToken}`);
     expect(bm1.status).toBe(200);
     expect(typeof bm1.body.data.bookmarked).toBe('boolean');
 
     // Review & nested reply
     const revRes = await request(app)
-      .post('/api/v1/resources/res-ctdl-120/reviews')
+      .post(`/api/v1/resources/${fixtureCtdlResId}/reviews`)
       .set('Authorization', `Bearer ${studentToken}`)
       .send({ content: 'Tài liệu rất hữu ích cho ôn thi cuối kỳ!', rating: 5 });
     expect(revRes.status).toBe(201);
 
     const replyRes = await request(app)
-      .post('/api/v1/resources/res-ctdl-120/reviews')
+      .post(`/api/v1/resources/${fixtureCtdlResId}/reviews`)
       .set('Authorization', `Bearer ${modToken}`)
       .send({ content: 'Cảm ơn đóng góp của bạn!', parentId: revRes.body.data.id });
     expect(replyRes.status).toBe(201);
 
     // Report & resolve (on resource owned by LECTURER so MODERATOR has no conflict of interest)
     const reportRes = await request(app)
-      .post('/api/v1/resources/res-ai-rag-source/report')
+      .post(`/api/v1/resources/${fixtureAiResId}/report`)
       .set('Authorization', `Bearer ${studentToken}`)
       .send({
         reason: 'SAI_LECH',

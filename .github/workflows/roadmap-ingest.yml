@@ -6,7 +6,7 @@ on:
       parse_only:
         description: 'Only parse and verify license/schema without DB load'
         required: false
-        default: 'true'
+        default: true
         type: boolean
 
 jobs:
@@ -28,4 +28,11 @@ jobs:
         run: npm ci
 
       - name: Run Pinned Roadmap Ingest (Parse + License & Schema Gate)
-        run: npx tsx scripts/roadmap-ingest/ingest.ts --parse-only
+        env:
+          AI_REVIEW_DATABASE_URL: ${{ secrets.AI_REVIEW_DATABASE_URL }}
+        run: |
+          if [ "${{ inputs.parse_only }}" = "false" ]; then
+            npx tsx scripts/roadmap-ingest/ingest.ts
+          else
+            npx tsx scripts/roadmap-ingest/ingest.ts --parse-only
+          fi

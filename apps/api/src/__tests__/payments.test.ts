@@ -11,6 +11,7 @@ describe('Orders, Signed Idempotent Webhooks & Subscription Lifecycle Tests (Epi
   let studentFreeId: string;
   let otherStudentToken: string;
   let testCourseId: string;
+  let createdFixtureCourseId: string | null = null;
   let initialCourseStudentsCount = 0;
   let initialCouponUsedCount = 0;
   let initialSubSnapshot: {
@@ -52,7 +53,7 @@ describe('Orders, Signed Idempotent Webhooks & Subscription Lifecycle Tests (Epi
     });
     const enrolledIds = enrolled.map((e) => e.courseId);
 
-    const candidateCourse = await prisma.course.findFirst({
+    let candidateCourse = await prisma.course.findFirst({
       where: {
         status: 'PUBLISHED',
         price: { gt: 0 },
@@ -62,9 +63,31 @@ describe('Orders, Signed Idempotent Webhooks & Subscription Lifecycle Tests (Epi
       orderBy: { price: 'desc' },
     });
 
+    if (!candidateCourse) {
+      const instructor = await prisma.user.findUnique({
+        where: { email: 'bao.tq@hust.edu.vn' },
+      });
+      expect(instructor).not.toBeNull();
+      candidateCourse = await prisma.course.create({
+        data: {
+          slug: `payments-test-course-${Date.now()}`,
+          title: 'Khoá học Thanh toán Thực chiến (Fixture)',
+          description: 'Khoá học tạm phục vụ kiểm thử đơn hàng và webhook thanh toán.',
+          category: 'Backend & Microservices',
+          price: 499000,
+          originalPrice: 899000,
+          level: 'INTERMEDIATE',
+          status: 'PUBLISHED',
+          instructorId: instructor!.id,
+          instructorName: instructor!.displayName,
+        },
+      });
+      createdFixtureCourseId = candidateCourse.id;
+    }
+
     expect(candidateCourse).not.toBeNull();
-    testCourseId = candidateCourse!.id;
-    initialCourseStudentsCount = candidateCourse!.studentsCount;
+    testCourseId = candidateCourse.id;
+    initialCourseStudentsCount = candidateCourse.studentsCount;
 
     const coupon = await prisma.coupon.findUnique({ where: { code: 'DEVSTUDY20' } });
     expect(coupon).not.toBeNull();
@@ -125,7 +148,11 @@ describe('Orders, Signed Idempotent Webhooks & Subscription Lifecycle Tests (Epi
       },
     });
 
-    if (testCourseId) {
+    if (createdFixtureCourseId) {
+      await prisma.course.deleteMany({
+        where: { id: createdFixtureCourseId },
+      });
+    } else if (testCourseId) {
       await prisma.course.update({
         where: { id: testCourseId },
         data: { studentsCount: initialCourseStudentsCount },
