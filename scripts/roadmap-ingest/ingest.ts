@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import dotenv from 'dotenv';
 import {
   loadReviewedMappingsCsv,
@@ -63,6 +64,7 @@ export function verifyLocalRepoCommit(repoDir: string, expectedSha: string): voi
 export interface RunIngestOptions {
   configPath?: string;
   localRepoDir?: string;
+  fromSnapshotPath?: string;
   skipCommitCheck?: boolean;
   parseOnly?: boolean;
   snapshotOutPath?: string;
@@ -78,38 +80,47 @@ export async function runIngest(options: RunIngestOptions = {}): Promise<{
   const configPath = options.configPath ?? path.join(scriptDir, 'config.json');
   const config = JSON.parse(fs.readFileSync(configPath, 'utf8')) as IngestConfig;
 
+  let snapshot: NormalizedRoadmapSnapshot;
   let workingRepoDir = options.localRepoDir;
   let shouldCleanup = false;
 
-  if (!workingRepoDir) {
-    workingRepoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'devstudy-roadmap-ingest-'));
-    shouldCleanup = true;
-    console.log(`[roadmap-ingest] Fetching pinned commit ${config.commitSha} from ${config.repoUrl}...`);
-    clonePinnedCommit(config, workingRepoDir);
-  } else if (!options.skipCommitCheck && fs.existsSync(path.join(workingRepoDir, '.git'))) {
-    verifyLocalRepoCommit(workingRepoDir, config.commitSha);
+  if (options.fromSnapshotPath) {
+    snapshot = JSON.parse(
+      fs.readFileSync(options.fromSnapshotPath, 'utf8')
+    ) as NormalizedRoadmapSnapshot;
+  } else {
+    if (!workingRepoDir) {
+      workingRepoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'devstudy-roadmap-ingest-'));
+      shouldCleanup = true;
+      console.log(`[roadmap-ingest] Fetching pinned commit ${config.commitSha} from ${config.repoUrl}...`);
+      clonePinnedCommit(config, workingRepoDir);
+    } else if (!options.skipCommitCheck && fs.existsSync(path.join(workingRepoDir, '.git'))) {
+      verifyLocalRepoCommit(workingRepoDir, config.commitSha);
+    }
   }
 
   try {
-    // 1. Verify LICENSE SHA-256 strictly before parsing/copying anything
-    const verifiedLicenseSha = verifyLicenseFile(workingRepoDir, config);
+    if (!options.fromSnapshotPath) {
+      // 1. Verify LICENSE SHA-256 strictly before parsing/copying anything
+      const verifiedLicenseSha = verifyLicenseFile(workingRepoDir!, config);
 
-    // 2. Parse README.md into normalized, schema-validated snapshot
-    const readmePath = path.join(workingRepoDir, config.readmeFile);
-    if (!fs.existsSync(readmePath)) {
-      throw new Error(`Missing readme file "${config.readmeFile}" in ${workingRepoDir}`);
-    }
-    const markdown = fs.readFileSync(readmePath, 'utf8');
-    const snapshot = parseAwesomeRoadmapsMarkdown(markdown, config, verifiedLicenseSha);
+      // 2. Parse README.md into normalized, schema-validated snapshot
+      const readmePath = path.join(workingRepoDir!, config.readmeFile);
+      if (!fs.existsSync(readmePath)) {
+        throw new Error(`Missing readme file "${config.readmeFile}" in ${workingRepoDir}`);
+      }
+      const markdown = fs.readFileSync(readmePath, 'utf8');
+      snapshot = parseAwesomeRoadmapsMarkdown(markdown, config, verifiedLicenseSha);
 
-    if (options.snapshotOutPath) {
-      fs.mkdirSync(path.dirname(options.snapshotOutPath), { recursive: true });
-      fs.writeFileSync(options.snapshotOutPath, JSON.stringify(snapshot, null, 2), 'utf8');
-      console.log(`[roadmap-ingest] Wrote snapshot to ${options.snapshotOutPath} (checksum=${snapshot.snapshotChecksum.slice(0, 12)})`);
+      if (options.snapshotOutPath) {
+        fs.mkdirSync(path.dirname(options.snapshotOutPath), { recursive: true });
+        fs.writeFileSync(options.snapshotOutPath, JSON.stringify(snapshot, null, 2), 'utf8');
+        console.log(`[roadmap-ingest] Wrote snapshot to ${options.snapshotOutPath} (checksum=${snapshot.snapshotChecksum.slice(0, 12)})`);
+      }
     }
 
     if (options.parseOnly) {
-      return { snapshot };
+      return { snapshot: snapshot! };
     }
 
     // 3. Load reviewed CSV mappings & upsert into ai_review DB inside one transaction
@@ -139,7 +150,7 @@ export async function runIngest(options: RunIngestOptions = {}): Promise<{
         'prisma-client',
         'index.js'
       );
-      const { PrismaClient } = await import(clientPath);
+      const { PrismaClient } = await import(pathToFileURL(clientPath).href);
       prisma = new PrismaClient({ datasources: { db: { url: dbUrl } } });
       ownsPrisma = true;
     }
@@ -168,10 +179,12 @@ async function main() {
 
   const parseOnly = args.includes('--parse-only');
   const localRepoDir = getArg('--local-repo');
+  const fromSnapshotPath = getArg('--from-snapshot');
   const snapshotOutPath = getArg('--snapshot-out') ?? path.join(scriptDir, 'snapshot.json');
 
   const result = await runIngest({
     localRepoDir,
+    fromSnapshotPath,
     parseOnly,
     snapshotOutPath,
   });

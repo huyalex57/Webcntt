@@ -70,6 +70,7 @@ jobs:
           npx --workspace=@devstudy/api prisma migrate deploy
           npm run prisma:seed --workspace=@devstudy/api
           npm run migrate:up --workspace=@devstudy/ai-review
+          npx tsx scripts/roadmap-ingest/ingest.ts --from-snapshot scripts/roadmap-ingest/snapshot.json
 
       - name: Run Unit & Integration Tests
         env:
@@ -138,6 +139,9 @@ jobs:
           npx --workspace=@devstudy/api prisma generate
           npx --workspace=@devstudy/api prisma migrate deploy
           npm run prisma:seed --workspace=@devstudy/api
+
+      - name: Build shared package (required by symlinked workspace tests)
+        run: npm run build:shared
 
       - name: Verify Core Builds & Passes Tests Without @devstudy/ai-review
         env:

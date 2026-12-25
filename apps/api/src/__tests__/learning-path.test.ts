@@ -10,6 +10,8 @@ describe('AI Learning Path Integration Tests (Workflow §5.4)', () => {
   const originalModel = env.GEMINI_MODEL;
   let studentFreeToken: string;
   let studentPremiumToken: string;
+  let courseAId: string;
+  let courseBId: string;
   let createdLearningPathId: string;
   let firstMilestoneId: string;
   let secondMilestoneId: string;
@@ -32,11 +34,100 @@ describe('AI Learning Path Integration Tests (Workflow §5.4)', () => {
       .send({ email: 'linh.tt@edu.vn', password: 'password123' });
     expect(proRes.status).toBe(200);
     studentPremiumToken = proRes.body.data.accessToken;
+
+    // Đăng nhập Lecturer để tạo fixture khoá học tạm (không phụ thuộc seed cứng)
+    const lecRes = await request(app)
+      .post('/api/v1/auth/login')
+      .send({ email: 'bao.tq@hust.edu.vn', password: 'password123' });
+    expect(lecRes.status).toBe(200);
+    const instructorId = lecRes.body.data.user.id as string;
+    const instructorName = lecRes.body.data.user.displayName as string;
+
+    const stamp = Date.now();
+    const courseA = await prisma.course.create({
+      data: {
+        slug: `lp-test-course-a-${stamp}`,
+        title: 'Kiến trúc Fullstack TypeScript (Fixture)',
+        description: 'Monorepo, JWT Refresh Token Rotation và PostgreSQL Prisma.',
+        category: 'Backend & Microservices',
+        price: 0,
+        originalPrice: 0,
+        level: 'INTERMEDIATE',
+        status: 'PUBLISHED',
+        tags: ['TypeScript', 'Node.js', 'Prisma'],
+        instructorId,
+        instructorName,
+        sections: {
+          create: [
+            {
+              title: 'Chương 1: Nền tảng Monorepo',
+              orderIndex: 1,
+              lessons: {
+                create: [
+                  { title: 'Cấu trúc workspaces', durationMin: 20, orderIndex: 1, isFreePreview: true },
+                  { title: 'Chia sẻ Zod schema', durationMin: 25, orderIndex: 2, isFreePreview: false },
+                ],
+              },
+            },
+            {
+              title: 'Chương 2: Bảo mật JWT',
+              orderIndex: 2,
+              lessons: {
+                create: [
+                  { title: 'Access & Refresh Token', durationMin: 30, orderIndex: 1, isFreePreview: false },
+                ],
+              },
+            },
+          ],
+        },
+      },
+    });
+
+    const courseB = await prisma.course.create({
+      data: {
+        slug: `lp-test-course-b-${stamp}`,
+        title: 'PostgreSQL & Tối ưu Truy vấn (Fixture)',
+        description: 'Chuẩn hoá dữ liệu 1NF-BCNF, Window Functions và B-Tree Index.',
+        category: 'Database & Cloud',
+        price: 0,
+        originalPrice: 0,
+        level: 'INTERMEDIATE',
+        status: 'PUBLISHED',
+        tags: ['PostgreSQL', 'SQL'],
+        instructorId,
+        instructorName,
+        sections: {
+          create: [
+            {
+              title: 'Chương 1: Chuẩn hoá CSDL',
+              orderIndex: 1,
+              lessons: {
+                create: [{ title: '1NF đến BCNF', durationMin: 25, orderIndex: 1, isFreePreview: true }],
+              },
+            },
+            {
+              title: 'Chương 2: Index & Window Functions',
+              orderIndex: 2,
+              lessons: {
+                create: [{ title: 'B-Tree Index thực chiến', durationMin: 30, orderIndex: 1, isFreePreview: false }],
+              },
+            },
+          ],
+        },
+      },
+    });
+
+    courseAId = courseA.id;
+    courseBId = courseB.id;
   });
 
   afterAll(async () => {
     env.GEMINI_API_KEY = originalApiKey;
     env.GEMINI_MODEL = originalModel;
+    const ids = [courseAId, courseBId].filter(Boolean);
+    if (ids.length > 0) {
+      await prisma.course.deleteMany({ where: { id: { in: ids } } });
+    }
     await prisma.$disconnect();
     redis.disconnect();
   });
@@ -44,7 +135,7 @@ describe('AI Learning Path Integration Tests (Workflow §5.4)', () => {
   describe('Feature Gating & Validation', () => {
     it('Guest gọi tạo lộ trình bị chặn 401 UNAUTHORIZED', async () => {
       const res = await request(app)
-        .post('/api/v1/courses/c1/generate-path')
+        .post(`/api/v1/courses/${courseAId}/generate-path`)
         .send({
           targetGoal: 'Học React và Node.js để đi làm',
           currentLevel: 'TRUNG_BINH',
@@ -57,7 +148,7 @@ describe('AI Learning Path Integration Tests (Workflow §5.4)', () => {
 
     it('Student FREE gọi tạo lộ trình bị chặn 403 UPGRADE_REQUIRED', async () => {
       const res = await request(app)
-        .post('/api/v1/courses/c1/generate-path')
+        .post(`/api/v1/courses/${courseAId}/generate-path`)
         .set('Authorization', `Bearer ${studentFreeToken}`)
         .send({
           targetGoal: 'Học React và Node.js để đi làm',
@@ -71,7 +162,7 @@ describe('AI Learning Path Integration Tests (Workflow §5.4)', () => {
 
     it('Body không hợp lệ bị chặn 400 VALIDATION_ERROR', async () => {
       const res = await request(app)
-        .post('/api/v1/courses/c1/generate-path')
+        .post(`/api/v1/courses/${courseAId}/generate-path`)
         .set('Authorization', `Bearer ${studentPremiumToken}`)
         .send({
           targetGoal: 'quá', // ít hơn 5 ký tự
@@ -85,7 +176,7 @@ describe('AI Learning Path Integration Tests (Workflow §5.4)', () => {
   describe('Generate Personalized Learning Path (Gemini 4 Hydrogen Medium)', () => {
     it('Student PREMIUM tạo lộ trình khoá học thành công (201 Created)', async () => {
       const res = await request(app)
-        .post('/api/v1/courses/c1/generate-path')
+        .post(`/api/v1/courses/${courseAId}/generate-path`)
         .set('Authorization', `Bearer ${studentPremiumToken}`)
         .send({
           targetGoal: 'Nắm vững kiến trúc Monorepo, JWT Refresh Token Rotation và PostgreSQL Prisma để đạt điểm A',
@@ -96,7 +187,7 @@ describe('AI Learning Path Integration Tests (Workflow §5.4)', () => {
       expect(res.status).toBe(201);
       const data = res.body.data;
       expect(data.id).toBeDefined();
-      expect(data.courseId).toBe('c1');
+      expect(data.courseId).toBe(courseAId);
       expect(data.modelName).toBe('gemini-4-hydrogen-medium');
       expect(data.milestones.length).toBeGreaterThanOrEqual(2);
 
@@ -111,7 +202,7 @@ describe('AI Learning Path Integration Tests (Workflow §5.4)', () => {
 
     it('GET /api/v1/courses/:id/learning-path trả về lộ trình vừa tạo', async () => {
       const res = await request(app)
-        .get('/api/v1/courses/c1/learning-path')
+        .get(`/api/v1/courses/${courseAId}/learning-path`)
         .set('Authorization', `Bearer ${studentPremiumToken}`);
 
       expect(res.status).toBe(200);
@@ -119,9 +210,9 @@ describe('AI Learning Path Integration Tests (Workflow §5.4)', () => {
       expect(res.body.data.milestones.length).toBeGreaterThanOrEqual(2);
     });
 
-    it('Student PREMIUM tạo lộ trình cho khoá c7 (PostgreSQL) thành công (201 Created)', async () => {
+    it('Student PREMIUM tạo lộ trình cho khoá B (PostgreSQL) thành công (201 Created)', async () => {
       const res = await request(app)
-        .post('/api/v1/courses/c7/generate-path')
+        .post(`/api/v1/courses/${courseBId}/generate-path`)
         .set('Authorization', `Bearer ${studentPremiumToken}`)
         .send({
           targetGoal: 'Thành thạo chuẩn hoá dữ liệu 1NF-BCNF, Window Functions và B-Tree Index PostgreSQL',
@@ -130,7 +221,7 @@ describe('AI Learning Path Integration Tests (Workflow §5.4)', () => {
         });
 
       expect(res.status).toBe(201);
-      expect(res.body.data.courseId).toBe('c7');
+      expect(res.body.data.courseId).toBe(courseBId);
       expect(res.body.data.milestones.length).toBeGreaterThanOrEqual(2);
     });
 
@@ -141,8 +232,8 @@ describe('AI Learning Path Integration Tests (Workflow §5.4)', () => {
 
       expect(res.status).toBe(200);
       expect(Array.isArray(res.body.data)).toBe(true);
-      expect(res.body.data.some((p: any) => p.courseId === 'c1')).toBe(true);
-      expect(res.body.data.some((p: any) => p.courseId === 'c7')).toBe(true);
+      expect(res.body.data.some((p: any) => p.courseId === courseAId)).toBe(true);
+      expect(res.body.data.some((p: any) => p.courseId === courseBId)).toBe(true);
     });
   });
 
@@ -181,7 +272,7 @@ describe('AI Learning Path Integration Tests (Workflow §5.4)', () => {
 
       // Kiểm tra trạng thái milestone
       const pathRes = await request(app)
-        .get('/api/v1/courses/c1/learning-path')
+        .get(`/api/v1/courses/${courseAId}/learning-path`)
         .set('Authorization', `Bearer ${studentPremiumToken}`);
 
       const m1 = pathRes.body.data.milestones.find((m: any) => m.id === firstMilestoneId);
@@ -210,7 +301,7 @@ describe('AI Learning Path Integration Tests (Workflow §5.4)', () => {
 
       // Xác minh Milestone 2 đã chuyển thành IN_PROGRESS
       const pathRes = await request(app)
-        .get('/api/v1/courses/c1/learning-path')
+        .get(`/api/v1/courses/${courseAId}/learning-path`)
         .set('Authorization', `Bearer ${studentPremiumToken}`);
 
       const m2 = pathRes.body.data.milestones.find((m: any) => m.id === secondMilestoneId);

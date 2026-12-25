@@ -10,6 +10,8 @@ describe('Courses Module API & Admin RBAC Tests', () => {
   let studentToken: string;
   let lecturerToken: string;
   let moderatorToken: string;
+  let fixtureK8sCourseId: string;
+  let fixturePgCourseId: string;
   const createdCourseIds: string[] = [];
 
   beforeAll(async () => {
@@ -18,13 +20,82 @@ describe('Courses Module API & Admin RBAC Tests', () => {
         .post('/api/v1/auth/login')
         .send({ email, password: 'password123' });
       expect(res.status).toBe(200);
-      return res.body.data.accessToken as string;
+      return res.body.data;
     };
 
-    adminToken = await login('admin@devstudy.edu.vn');
-    studentToken = await login('linh.tt@edu.vn');
-    lecturerToken = await login('bao.tq@hust.edu.vn');
-    moderatorToken = await login('mod@devstudy.edu.vn');
+    const [admin, student, lecturer, moderator] = await Promise.all([
+      login('admin@devstudy.edu.vn'),
+      login('linh.tt@edu.vn'),
+      login('bao.tq@hust.edu.vn'),
+      login('mod@devstudy.edu.vn'),
+    ]);
+
+    adminToken = admin.accessToken;
+    studentToken = student.accessToken;
+    lecturerToken = lecturer.accessToken;
+    moderatorToken = moderator.accessToken;
+
+    const stamp = Date.now();
+    const k8sCourse = await prisma.course.create({
+      data: {
+        slug: `test-k8s-course-${stamp}`,
+        title: 'Khoá học Kubernetes & Microservices (Fixture)',
+        description: 'Triển khai hệ thống backend thực tế với Docker và Kubernetes.',
+        category: 'Backend & Microservices',
+        price: 299000,
+        originalPrice: 599000,
+        level: 'INTERMEDIATE',
+        status: 'PUBLISHED',
+        tags: ['Kubernetes', 'Docker', 'Backend'],
+        instructorId: lecturer.user.id,
+        instructorName: lecturer.user.displayName,
+        sections: {
+          create: [
+            {
+              title: 'Chương 1: Kiến trúc Kubernetes',
+              orderIndex: 1,
+              lessons: {
+                create: [
+                  { title: 'Pod, Deployment & Service', durationMin: 30, orderIndex: 1, isFreePreview: true },
+                ],
+              },
+            },
+          ],
+        },
+      },
+    });
+    const pgCourse = await prisma.course.create({
+      data: {
+        slug: `test-pg-course-${stamp}`,
+        title: 'Khoá học PostgreSQL Cơ bản (Fixture)',
+        description: 'Học SQL, chuẩn hoá CSDL và Index trên PostgreSQL.',
+        category: 'Database & Cloud',
+        price: 0,
+        originalPrice: 0,
+        level: 'BEGINNER',
+        status: 'PUBLISHED',
+        tags: ['PostgreSQL', 'SQL', 'Database'],
+        instructorId: lecturer.user.id,
+        instructorName: lecturer.user.displayName,
+        sections: {
+          create: [
+            {
+              title: 'Chương 1: SQL Nền tảng',
+              orderIndex: 1,
+              lessons: {
+                create: [
+                  { title: 'SELECT, JOIN và Aggregation', durationMin: 25, orderIndex: 1, isFreePreview: true },
+                ],
+              },
+            },
+          ],
+        },
+      },
+    });
+    fixtureK8sCourseId = k8sCourse.id;
+    fixturePgCourseId = pgCourse.id;
+    createdCourseIds.push(k8sCourse.id, pgCourse.id);
+    await redis.del(POPULAR_COURSES_CACHE_KEY);
   });
 
   afterAll(async () => {
@@ -36,17 +107,18 @@ describe('Courses Module API & Admin RBAC Tests', () => {
         where: { id: { in: createdCourseIds } },
       });
     }
+    await redis.del(POPULAR_COURSES_CACHE_KEY);
   });
 
-  it('GET /api/v1/courses trả về danh sách khoá học đã seed kèm sections/lessons và hỗ trợ lọc q', async () => {
+  it('GET /api/v1/courses trả về danh sách khoá học đã xuất bản kèm sections/lessons và hỗ trợ lọc q', async () => {
     const listRes = await request(app).get('/api/v1/courses');
     expect(listRes.status).toBe(200);
     expect(Array.isArray(listRes.body.data)).toBe(true);
-    expect(listRes.body.data.length).toBeGreaterThanOrEqual(10);
+    expect(listRes.body.data.length).toBeGreaterThanOrEqual(2);
 
-    const c1 = listRes.body.data.find((c: any) => c.id === 'c1');
-    expect(c1).toBeDefined();
-    expect(c1.sections.length).toBeGreaterThan(0);
+    const k8s = listRes.body.data.find((c: any) => c.id === fixtureK8sCourseId);
+    expect(k8s).toBeDefined();
+    expect(k8s.sections.length).toBeGreaterThan(0);
 
     const filteredRes = await request(app).get('/api/v1/courses?q=Kubernetes');
     expect(filteredRes.status).toBe(200);
@@ -59,9 +131,9 @@ describe('Courses Module API & Admin RBAC Tests', () => {
   });
 
   it('GET /api/v1/courses/:id trả về chi tiết khoá học và 404 khi không tồn tại', async () => {
-    const okRes = await request(app).get('/api/v1/courses/c7');
+    const okRes = await request(app).get(`/api/v1/courses/${fixturePgCourseId}`);
     expect(okRes.status).toBe(200);
-    expect(okRes.body.data.id).toBe('c7');
+    expect(okRes.body.data.id).toBe(fixturePgCourseId);
     expect(okRes.body.data.sections.length).toBeGreaterThan(0);
 
     const notFoundRes = await request(app).get('/api/v1/courses/non-existent-course-id');
@@ -197,6 +269,37 @@ describe('Courses Module Integration Tests (Epic #53)', () => {
     lecturerFreeToken = lecFree.body.data.accessToken;
     lecturerProToken = lecPro.body.data.accessToken;
     modToken = mod.body.data.accessToken;
+
+    const tc01Course = await prisma.course.create({
+      data: {
+        slug: `test-tc01-pg-${Date.now()}`,
+        title: 'PostgreSQL Thực chiến cho Người mới (Fixture)',
+        description: 'Làm quen truy vấn SQL, Index và thiết kế bảng trên PostgreSQL.',
+        category: 'Database & Cloud',
+        price: 0,
+        originalPrice: 0,
+        level: 'BEGINNER',
+        status: 'PUBLISHED',
+        tags: ['PostgreSQL', 'SQL'],
+        instructorId: lecPro.body.data.user.id,
+        instructorName: lecPro.body.data.user.displayName,
+        sections: {
+          create: [
+            {
+              title: 'Chương 1: Bắt đầu với PostgreSQL',
+              orderIndex: 1,
+              lessons: {
+                create: [
+                  { title: 'Cài đặt và truy vấn đầu tiên', durationMin: 20, orderIndex: 1, isFreePreview: true },
+                ],
+              },
+            },
+          ],
+        },
+      },
+    });
+    createdCourseIds.push(tc01Course.id);
+    await redis.del(POPULAR_COURSES_CACHE_KEY);
   });
 
   afterAll(async () => {
@@ -205,6 +308,7 @@ describe('Courses Module Integration Tests (Epic #53)', () => {
         where: { id: { in: createdCourseIds } },
       });
     }
+    await redis.del(POPULAR_COURSES_CACHE_KEY);
   });
 
   it('TC-01: GET /api/v1/courses hỗ trợ tìm kiếm, lọc theo category/level, phân trang cursor và cache Redis', async () => {
