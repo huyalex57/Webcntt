@@ -116,37 +116,45 @@ export function CourseCard({ course: c, enrollment, onEdit }: CourseCardProps) {
         )}
 
         {/* Footer Price & CTA */}
-        <div className="mt-auto flex items-center justify-between gap-2 border-t border-border pt-3 mt-4">
-          <div>
-            {c.price === 0 ? (
-              <span className="text-sm font-bold text-emerald-700">Miễn phí</span>
-            ) : (
-              <div className="flex items-baseline gap-1.5">
-                <span className="text-base font-bold text-primary">{formatVND(c.price)}</span>
-                {c.originalPrice > c.price && (
-                  <span className="text-xs text-slate-400 line-through">
-                    {formatVND(c.originalPrice)}
+        <div className="mt-auto pt-4">
+          <div className="flex flex-col gap-2.5 border-t border-border pt-3">
+            {/* Row 1: Price */}
+            <div>
+              {c.price === 0 ? (
+                <span className="text-sm font-bold text-emerald-700">Miễn phí</span>
+              ) : (
+                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                  <span className="text-base font-bold text-primary whitespace-nowrap">
+                    {formatVND(c.price)}
                   </span>
-                )}
-              </div>
-            )}
-          </div>
+                  {c.originalPrice > c.price && (
+                    <span className="text-xs text-slate-400 line-through whitespace-nowrap">
+                      {formatVND(c.originalPrice)}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
 
-          <div className="flex items-center gap-1.5">
-            {isEnrolled ? (
-              <>
-                <Link to={`/courses/${c.id}`}>
-                  <Button variant="outline">Chi tiết</Button>
+            {/* Row 2: Actions */}
+            <div className="flex items-center gap-2">
+              {isEnrolled ? (
+                <>
+                  <Link to={`/courses/${c.id}`} className="shrink-0">
+                    <Button variant="outline" className="whitespace-nowrap">
+                      Chi tiết
+                    </Button>
+                  </Link>
+                  <Link to={`/courses/${c.id}/learn`} className="min-w-0 flex-1">
+                    <Button className="w-full whitespace-nowrap">Tiếp tục học</Button>
+                  </Link>
+                </>
+              ) : (
+                <Link to={`/courses/${c.id}`} className="w-full">
+                  <Button className="w-full whitespace-nowrap">Xem chi tiết</Button>
                 </Link>
-                <Link to={`/courses/${c.id}/learn`}>
-                  <Button>Tiếp tục học</Button>
-                </Link>
-              </>
-            ) : (
-              <Link to={`/courses/${c.id}`}>
-                <Button>Xem chi tiết</Button>
-              </Link>
-            )}
+              )}
+            </div>
           </div>
         </div>
       </div>

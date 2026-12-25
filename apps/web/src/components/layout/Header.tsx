@@ -34,13 +34,20 @@ export function Header() {
             {mobileMenuOpen ? '✕' : '☰'}
           </button>
 
-          <Link to="/" className="flex items-center gap-2">
-            <span className="flex h-9 w-9 items-center justify-center rounded bg-primary text-lg font-bold text-white shadow-sm">
-              D
-            </span>
+          <Link to="/" className="flex shrink-0 items-center gap-2" aria-label="DevStudy Hub - Trang chủ">
+            <img
+              src="/logo-icon.png"
+              alt="DevStudy Hub logo"
+              className="h-10 w-10 shrink-0 rounded-md object-contain"
+            />
             <span className="leading-tight">
-              <span className="block text-base font-bold text-primary">DevStudy Hub</span>
-              <span className="block text-xs text-slate-500">Cổng Học Liệu CNTT</span>
+              <span className="block text-base font-extrabold tracking-tight">
+                <span className="text-[#1E1B4A]">DevStudy</span>{' '}
+                <span className="text-[#FF7A59]">Hub</span>
+              </span>
+              <span className="block text-[10px] font-medium uppercase tracking-wider text-slate-500">
+                Học lập trình cùng AI
+              </span>
             </span>
           </Link>
         </div>

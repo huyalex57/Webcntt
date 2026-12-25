@@ -85,12 +85,18 @@ export default function MyCoursesPage() {
                     </>
                   )}
                 </p>
-                <div className="mt-auto flex flex-wrap gap-2 pt-3">
-                  <Link to={`/courses/${e.courseId}`}>
-                    <Button>{isCompleted ? 'Xem lại khoá học' : 'Tiếp tục học ngay'}</Button>
+                <div className="mt-auto flex items-center gap-2 pt-3">
+                  <Link to={`/courses/${e.courseId}`} className="flex-1 min-w-0">
+                    <Button className="w-full whitespace-nowrap">
+                      {isCompleted ? 'Xem lại khoá học' : 'Tiếp tục học ngay'}
+                    </Button>
                   </Link>
                   {isCompleted && e.certificateCode && (
-                    <Button variant="outline" onClick={() => setCertEnrollment(e)}>
+                    <Button
+                      variant="outline"
+                      className="shrink-0 whitespace-nowrap"
+                      onClick={() => setCertEnrollment(e)}
+                    >
                       Xem chứng nhận
                     </Button>
                   )}

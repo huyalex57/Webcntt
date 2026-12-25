@@ -224,19 +224,19 @@ export default function CoursesPage() {
           </Card>
 
           {totalCount > 0 && (
-          <Card className="border-primary bg-white p-5">
-            <Badge color="navy">Chuyên đề tiêu điểm tuần</Badge>
-            <h3 className="mt-2 text-lg font-bold">
-              Thiết kế kiến trúc Microservices &amp; Distributed Systems với Golang + Docker/K8s
-            </h3>
-            <p className="mt-1 text-sm text-slate-600">
-              TS. Trịnh Quốc Bảo &amp; KTS. Lê Hoàng Việt · ★ 4.9 (1,248 đánh giá) · 42 giờ video ·
-              68 bài học · 35 Sandbox lab · Chứng nhận chuẩn Kỹ sư Quốc tế.
-            </p>
-            <Link to="/courses/c3">
-              <Button className="mt-3">Xem khoá học</Button>
-            </Link>
-          </Card>
+            <Card className="border-primary bg-white p-5">
+              <Badge color="navy">Chuyên đề tiêu điểm tuần</Badge>
+              <h3 className="mt-2 text-lg font-bold">
+                Thiết kế kiến trúc Microservices &amp; Distributed Systems với Golang + Docker/K8s
+              </h3>
+              <p className="mt-1 text-sm text-slate-600">
+                TS. Trịnh Quốc Bảo &amp; KTS. Lê Hoàng Việt · ★ 4.9 (1,248 đánh giá) · 42 giờ video ·
+                68 bài học · 35 Sandbox lab · Chứng nhận chuẩn Kỹ sư Quốc tế.
+              </p>
+              <Link to="/courses/c3">
+                <Button className="mt-3">Xem khoá học</Button>
+              </Link>
+            </Card>
           )}
 
           {isLoading ? (
@@ -256,24 +256,24 @@ export default function CoursesPage() {
                 }
               />
             ) : (
-            <EmptyState
-              title="Không tìm thấy khoá học phù hợp"
-              hint="Thử thay đổi từ khoá tìm kiếm, danh mục hoặc trình độ."
-              action={
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    setSearchInput('');
-                    setDebouncedQ('');
-                    setCat('Tất cả');
-                    setLevel('ALL');
-                    setPage(1);
-                  }}
-                >
-                  Xoá bộ lọc
-                </Button>
-              }
-            />
+              <EmptyState
+                title="Không tìm thấy khoá học phù hợp"
+                hint="Thử thay đổi từ khoá tìm kiếm, danh mục hoặc trình độ."
+                action={
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setSearchInput('');
+                      setDebouncedQ('');
+                      setCat('Tất cả');
+                      setLevel('ALL');
+                      setPage(1);
+                    }}
+                  >
+                    Xoá bộ lọc
+                  </Button>
+                }
+              />
             )
           ) : (
             <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">
@@ -326,49 +326,49 @@ export default function CoursesPage() {
                       />
                     </Link>
                     <div className="flex flex-1 flex-col p-5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Badge color="navy">{c.category}</Badge>
-                      <Badge
-                        color={
-                          st === 'PUBLISHED'
-                            ? 'green'
-                            : st === 'PENDING'
-                              ? 'amber'
-                              : st === 'REJECTED'
-                                ? 'red'
-                                : 'slate'
-                        }
-                      >
-                        {COURSE_STATUS_LABELS[st] ?? st}
-                      </Badge>
-                    </div>
-                    <h3 className="mt-2 font-semibold">{c.title}</h3>
-                    <p className="mt-1 line-clamp-2 text-sm text-slate-600">{c.description}</p>
-                    <p className="mt-2 text-xs text-slate-500">
-                      {formatVND(c.price)} · {c.sections.length} chương · {c.lessonsCount} bài học ·{' '}
-                      {c.students.toLocaleString('vi-VN')} học viên
-                    </p>
-                    {st === 'REJECTED' && c.rejectionReason && (
-                      <p className="mt-2 rounded bg-red-50 px-2.5 py-1.5 text-xs text-red-700">
-                        Lý do từ chối: {c.rejectionReason}
-                      </p>
-                    )}
-                    <div className="mt-auto flex flex-wrap gap-2 pt-4">
-                      <Button variant="outline" onClick={() => openEditModal(c)}>
-                        Biên tập đề cương &amp; Video
-                      </Button>
-                      <Link to={`/courses/${c.id}`}>
-                        <Button variant="outline">Xem trang chi tiết</Button>
-                      </Link>
-                      {(st === 'DRAFT' || st === 'REJECTED') && (
-                        <Button
-                          disabled={submitCourseMut.isPending || c.lessonsCount === 0}
-                          onClick={() => handleQuickSubmit(c)}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge color="navy">{c.category}</Badge>
+                        <Badge
+                          color={
+                            st === 'PUBLISHED'
+                              ? 'green'
+                              : st === 'PENDING'
+                                ? 'amber'
+                                : st === 'REJECTED'
+                                  ? 'red'
+                                  : 'slate'
+                          }
                         >
-                          Gửi duyệt
-                        </Button>
+                          {COURSE_STATUS_LABELS[st] ?? st}
+                        </Badge>
+                      </div>
+                      <h3 className="mt-2 font-semibold">{c.title}</h3>
+                      <p className="mt-1 line-clamp-2 text-sm text-slate-600">{c.description}</p>
+                      <p className="mt-2 text-xs text-slate-500">
+                        {formatVND(c.price)} · {c.sections.length} chương · {c.lessonsCount} bài học ·{' '}
+                        {c.students.toLocaleString('vi-VN')} học viên
+                      </p>
+                      {st === 'REJECTED' && c.rejectionReason && (
+                        <p className="mt-2 rounded bg-red-50 px-2.5 py-1.5 text-xs text-red-700">
+                          Lý do từ chối: {c.rejectionReason}
+                        </p>
                       )}
-                    </div>
+                      <div className="mt-auto flex flex-wrap gap-2 pt-4">
+                        <Button variant="outline" onClick={() => openEditModal(c)}>
+                          Biên tập đề cương &amp; Video
+                        </Button>
+                        <Link to={`/courses/${c.id}`}>
+                          <Button variant="outline">Xem trang chi tiết</Button>
+                        </Link>
+                        {(st === 'DRAFT' || st === 'REJECTED') && (
+                          <Button
+                            disabled={submitCourseMut.isPending || c.lessonsCount === 0}
+                            onClick={() => handleQuickSubmit(c)}
+                          >
+                            Gửi duyệt
+                          </Button>
+                        )}
+                      </div>
                     </div>
                   </Card>
                 );

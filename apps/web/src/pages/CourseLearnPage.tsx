@@ -12,6 +12,7 @@ import {
 } from '../features/courses/api';
 import {
   CourseLearnSidebar,
+  EmbeddedCodePlayground,
   LESSON_TYPE_ICON,
   LessonCodingWorkspace,
   LessonDocumentViewer,
@@ -173,6 +174,12 @@ export default function CourseLearnPage() {
 
   const activeType: LessonType =
     lessonDetail?.lessonType || activeLesson?.lessonType || 'THEORY';
+  const isPracticeLesson =
+    activeType === 'CODING' ||
+    lessonDetail?.type === 'practice' ||
+    activeLesson?.type === 'practice';
+  const hasCodingExercise = Boolean(lessonDetail?.codingExercise);
+  const isSimplePractice = isPracticeLesson && !hasCodingExercise;
   const isDone = Boolean(activeLesson && completedIds.has(activeLesson.id));
 
   const goToLesson = (lesson: Lesson) => {
@@ -319,7 +326,7 @@ export default function CourseLearnPage() {
           ) : (
             <div
               className={
-                activeType === 'CODING'
+                isPracticeLesson
                   ? 'mx-auto max-w-[1600px] space-y-4'
                   : 'mx-auto max-w-4xl space-y-4'
               }
@@ -342,8 +349,8 @@ export default function CourseLearnPage() {
                   )}
                 </div>
 
-                {/* Manual complete toggle for non-auto-graded lessons */}
-                {activeType !== 'QUIZ' && activeType !== 'CODING' && canAccessAll && (
+                {/* Manual complete toggle for non-auto-graded lessons (including simple practice without Judge0 tests) */}
+                {activeType !== 'QUIZ' && !(isPracticeLesson && hasCodingExercise) && canAccessAll && (
                   <Button
                     variant={isDone ? 'outline' : 'primary'}
                     onClick={handleMarkComplete}
@@ -523,31 +530,93 @@ export default function CourseLearnPage() {
                 </Card>
               )}
 
-              {/* THEORY notes or simple practice prompt without Judge0 codingExercise */}
-              {lessonDetail.contentMarkdown &&
-                (activeType !== 'CODING' || !lessonDetail.codingExercise) && (
-                  <Card className="p-6">
-                    {activeType === 'CODING' && (
-                      <h3 className="mb-2 text-sm font-bold text-emerald-700">
-                        Đề bài / Hướng dẫn thực hành
-                      </h3>
-                    )}
-                    <div className="whitespace-pre-wrap text-sm leading-relaxed text-slate-800">
-                      {lessonDetail.contentMarkdown}
-                    </div>
-                  </Card>
-                )}
+              {/* Simple PRACTICE lesson (no Judge0 codingExercise): always show Code Playground alongside prompt/attachments */}
+              {isSimplePractice &&
+                (lessonDetail.contentMarkdown || attachments.length > 0 ? (
+                  <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-start">
+                    <div className="min-w-0 space-y-4">
+                      {lessonDetail.contentMarkdown && (
+                        <Card className="p-5">
+                          <h3 className="mb-2 text-sm font-bold text-emerald-700">
+                            Đề bài / Hướng dẫn thực hành
+                          </h3>
+                          <div className="whitespace-pre-wrap text-sm leading-relaxed text-slate-800">
+                            {lessonDetail.contentMarkdown}
+                          </div>
+                        </Card>
+                      )}
 
-              {/* Supplementary attachments on THEORY / VIDEO / simple CODING lessons */}
-              {(activeType === 'THEORY' ||
-                activeType === 'VIDEO' ||
-                (activeType === 'CODING' && !lessonDetail.codingExercise)) &&
+                      {attachments.length > 0 && (
+                        <Card className="p-4 space-y-3">
+                          <h3 className="text-sm font-bold text-ink">
+                            Tệp bài tập / lab đính kèm ({attachments.length})
+                          </h3>
+                          {attachments.length > 1 && (
+                            <div className="flex flex-wrap gap-2">
+                              {attachments.map((att, idx) => (
+                                <button
+                                  key={att.id}
+                                  type="button"
+                                  onClick={() => setSelectedAttachmentIdx(idx)}
+                                  className={`rounded-md px-3 py-1.5 text-xs font-medium ${idx === selectedAttachmentIdx
+                                      ? 'bg-primary text-white'
+                                      : 'bg-surface text-slate-700 hover:bg-slate-200'
+                                    }`}
+                                >
+                                  📄 {att.title}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                          {currentAttachment && (
+                            <LessonDocumentViewer
+                              key={`${lessonDetail.id}-practice-${currentAttachment.id}`}
+                              courseId={courseId}
+                              lessonId={lessonDetail.id}
+                              mode="attachment"
+                              attachment={currentAttachment}
+                              title={currentAttachment.title}
+                            />
+                          )}
+                        </Card>
+                      )}
+                    </div>
+
+                    <div className="min-w-0 lg:sticky lg:top-4">
+                      <EmbeddedCodePlayground
+                        key={lessonDetail.id}
+                        lessonId={lessonDetail.id}
+                        lessonTitle={lessonDetail.title}
+                        redirectPath={`/courses/${c.id}/learn/${lessonDetail.id}`}
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <EmbeddedCodePlayground
+                    key={lessonDetail.id}
+                    lessonId={lessonDetail.id}
+                    lessonTitle={lessonDetail.title}
+                    redirectPath={`/courses/${c.id}/learn/${lessonDetail.id}`}
+                    editorHeight="440px"
+                  />
+                ))}
+
+              {/* THEORY / non-practice lesson notes */}
+              {lessonDetail.contentMarkdown && !isPracticeLesson && (
+                <Card className="p-6">
+                  <div className="whitespace-pre-wrap text-sm leading-relaxed text-slate-800">
+                    {lessonDetail.contentMarkdown}
+                  </div>
+                </Card>
+              )}
+
+              {/* Supplementary attachments on THEORY / VIDEO lessons */}
+              {!isPracticeLesson &&
+                (activeType === 'THEORY' || activeType === 'VIDEO') &&
                 attachments.length > 0 && (
                   <Card className="p-4 space-y-3">
                     <h3 className="text-sm font-bold text-ink">
-                      {activeType === 'CODING'
-                        ? `Tệp bài tập / lab đính kèm (${attachments.length})`
-                        : `Tài liệu đính kèm (${attachments.length})`}
+                      Tài liệu đính kèm ({attachments.length})
                     </h3>
                     <div className="flex flex-wrap gap-2">
                       {attachments.map((att, idx) => (
@@ -603,7 +672,7 @@ export default function CourseLearnPage() {
               )}
 
               {/* CODING Split-Screen Workspace */}
-              {activeType === 'CODING' && lessonDetail.codingExercise && (
+              {isPracticeLesson && lessonDetail.codingExercise && (
                 <LessonCodingWorkspace
                   exercise={lessonDetail.codingExercise}
                   lastSubmission={lessonDetail.lastSubmission}
@@ -651,7 +720,7 @@ export default function CourseLearnPage() {
                   ← Bài trước
                 </Button>
 
-                {activeType !== 'QUIZ' && activeType !== 'CODING' && canAccessAll && (
+                {activeType !== 'QUIZ' && !(isPracticeLesson && hasCodingExercise) && canAccessAll && (
                   <Button
                     variant={isDone ? 'outline' : 'primary'}
                     onClick={handleMarkComplete}
